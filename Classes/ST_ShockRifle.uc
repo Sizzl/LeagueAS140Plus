@@ -108,7 +108,10 @@ simulated function bool DetProcessStep(
 		return true;
 	bAlt = FireMode == 2;
 
-	if (AmmoType != none && AmmoType.AmmoAmount > 0) {
+	// Our client can be without the ammo of a new life's rifle at its first
+	// shot. The server's count decides, so we fire with it, or the server's
+	// shot has no beam here.
+	if ((AmmoType != none && AmmoType.AmmoAmount > 0) || (bServerSide == false && AmmoType == none)) {
 		// Fire-anim length from stock mesh data; see bbPlayer.IGPlus_DetNoteShot.
 		// Primary is capped at 0.5: legacy IG+ NormalFire ran a 0.5s fallback
 		// timer that always beat the 0.71s Fire1 anim, so 0.5 is the old feel.
