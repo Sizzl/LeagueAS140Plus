@@ -19,7 +19,7 @@ var float NextDetFireTS;
 var float DetShotDueTS;
 var float DetShotInterval;
 var vector IGPlus_OwnDiscBeamEnd; // client: our own disc, where this beam met it
-var bool IGPlus_bShotRecord; // server demos get a shot record per beam (NextSDOM)
+var bool IGPlus_bNextRifle; // NextSDOM: shot records and Fire Time Order, as the NextIG rifle
 
 simulated final function WeaponSettingsRepl FindWeaponSettings() {
 	local WeaponSettingsRepl S;
@@ -228,7 +228,11 @@ function HandleDetServerFire(bool bAlt, rotator StepView, vector StepLoc) {
 	} else {
 		if (!bChangeWeapon && !IsInState('DownWeapon'))
 			DetPlayServerFireAnim(false);
-		DeterministicTraceFire(0.0, StepView, StepLoc);
+		// NextSDOM: traced once the tick's packets are all read, in the order
+		// the shots were fired (bbPlayer.IGPlus_QueueShot), as the NextIG rifle.
+		if (IGPlus_bNextRifle == false || bbPlayer(PawnOwner) == None
+				|| bbPlayer(PawnOwner).IGPlus_QueueShot(self, StepView, StepLoc) == false)
+			DeterministicTraceFire(0.0, StepView, StepLoc);
 	}
 }
 
@@ -954,7 +958,7 @@ function TraceFireAt(float Accuracy, rotator AimRot, vector AimLoc, vector DrawO
 
 	// Against the shooter's own trace, before the damage, as the NextIG
 	// rifle's. A miss ends where the beam ends.
-	if (IGPlus_bShotRecord && bbP != None && IsDetActive()) {
+	if (IGPlus_bNextRifle && bbP != None && IsDetActive()) {
 		RecHit = HitLocation;
 		if (Other == None)
 			RecHit = EndTrace;

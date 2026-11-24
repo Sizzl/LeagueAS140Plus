@@ -137,7 +137,7 @@ function int IGPlus_DamageNumberMode() {
 }
 
 // Which weapon mutator runs, for the menu's Weapon tab: 0 every weapon
-// (ST_Mutator or none), 1 NextIG, 2 NextSA.
+// (ST_Mutator or none), 1 NextIG, 2 NextSA, 3 NextSDOM.
 function byte IGPlus_WeaponSettingsMode() {
 	local Mutator M;
 
@@ -146,6 +146,8 @@ function byte IGPlus_WeaponSettingsMode() {
 			return 1;
 		if (NextSA(M) != none)
 			return 2;
+		if (NextSDOM(M) != none)
+			return 3;
 	}
 	return 0;
 }

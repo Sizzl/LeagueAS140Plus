@@ -902,7 +902,7 @@ var bool IGPlus_WeaponSettingsMenuLoaded;
 // the settings menu's headers.
 var string IGPlus_ServerSettingsName;
 var string IGPlus_WeaponSettingsName;
-var byte IGPlus_WeaponSettingsMode; // 0 every weapon, 1 NextIG, 2 NextSA: what the menu's Weapon tab shows
+var byte IGPlus_WeaponSettingsMode; // 0 every weapon, 1 NextIG, 2 NextSA, 3 NextSDOM: what the menu's Weapon tab shows
 var bool IGPlus_WeaponSettingsMenuCanEdit;
 
 struct IGPlus_WarpFix {
@@ -7785,10 +7785,10 @@ function IGPlus_RunPendingShot() {
 			IGPlus_HitStatDeadHits++;
 		IGPlus_EventLog("[DET-HIT]"@PlayerReplicationInfo.PlayerName@"deadShot clientHit="$(IGPlus_PendVerdict == IGPLUS_HIT_BODY || IGPlus_PendVerdict == IGPLUS_HIT_HEAD)
 			@"sameTick=True trades=False ping="$PlayerReplicationInfo.Ping);
-		if (ST_SuperShockRifle(W) != None)
+		if (ST_SniperRifle(W) == None)
 			IGPlus_SDNoteDeadShot(IGPlus_PendVerdict, 0, IGPlus_PendShotTS,
 				((IGPlus_PendShotView.Pitch & 0xFFFF) << 16) | (IGPlus_PendShotView.Yaw & 0xFFFF), IGPlus_PendShotLoc);
-		else if (ST_SniperRifle(W) != None)
+		else
 			IGPlus_SDNoteDeadShot(IGPlus_PendVerdict, 1, IGPlus_PendShotTS,
 				((IGPlus_PendShotView.Pitch & 0xFFFF) << 16) | (IGPlus_PendShotView.Yaw & 0xFFFF), IGPlus_PendShotLoc);
 		return;
@@ -7833,6 +7833,8 @@ function IGPlus_RunPendingShot() {
 		ST_SuperShockRifle(W).DeterministicTraceFire(IGPlus_PendShotView, IGPlus_PendShotLoc);
 	else if (ST_SniperRifle(W) != None)
 		ST_SniperRifle(W).DeterministicTraceFire(IGPlus_PendShotView, IGPlus_PendShotLoc);
+	else if (ST_ShockRifle(W) != None)
+		ST_ShockRifle(W).DeterministicTraceFire(0.0, IGPlus_PendShotView, IGPlus_PendShotLoc);
 	IGPlus_SDShotTS = 0.0;
 
 	IGPlus_PRTNoteTS = NoteTS;
@@ -9026,7 +9028,7 @@ simulated function IGPlus_LostTradeCheck(string Why) {
 		return;
 	if (IGPlus_ClientHitPlayedTS <= 0.0 || Level.TimeSeconds - IGPlus_ClientHitPlayedTS > 0.6 || IGPlus_bClientHitKills == false)
 		return;
-	if (IGPlus_WeaponSettingsMode == 0)
+	if (IGPlus_WeaponSettingsMode != 1 && IGPlus_WeaponSettingsMode != 2)
 		return;
 	WS = GetWeaponSettings();
 	if (WS == None || WS.bEnableTrades)
@@ -9231,7 +9233,7 @@ function IGPlus_NoteDeadShot(int MoveDeltaTime, float TimeStamp, int View, vecto
 function bool IGPlus_DetTradesEnabled() {
 	local WeaponSettingsRepl WS;
 
-	if (IGPlus_WeaponSettingsMode != 0) {
+	if (IGPlus_WeaponSettingsMode == 1 || IGPlus_WeaponSettingsMode == 2) {
 		WS = GetWeaponSettings();
 		return WS != None && WS.bEnableTrades;
 	}

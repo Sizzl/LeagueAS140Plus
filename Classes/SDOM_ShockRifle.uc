@@ -124,5 +124,5 @@ state ClientActive {
 defaultproperties {
 	PickupAmmoCount=50
 	AmmoName=Class'ST_ShockCoreSDOM'
-	IGPlus_bShotRecord=True
+	IGPlus_bNextRifle=True
 }
