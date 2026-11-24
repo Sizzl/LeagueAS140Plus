@@ -6780,12 +6780,13 @@ function IGPlus_ApplyServerMove(IGPlus_ServerMove SM) {
 
 	if (bDetWholeMove) {
 		// A shock move's charge data is the client's verdict on its own disc.
-		// and on its own balls (IGPlus_OwnBallVerdict).
-		if (ST_ShockRifle(DetWeapon) != none) {
+		// and on its own balls (IGPlus_OwnBallVerdict). NextSDOM's rifle has
+		// neither: its charge data is the hit verdict, as the NextIG rifle's.
+		if (ST_ShockRifle(DetWeapon) != none && SDOM_ShockRifle(DetWeapon) == none) {
 			IGPlus_DetOwnBeamMode = SM.DetChargeData & 3;
 			IGPlus_OwnBallVerdict = (SM.DetChargeData >> 2) & 3;
 		} else if (SM.DetChargeData >= IGPLUS_HIT_MISS && (SM.DetChargeData & 3) != 3
-			&& (ST_SuperShockRifle(DetWeapon) != none || ST_SniperRifle(DetWeapon) != none)) {
+			&& (ST_SuperShockRifle(DetWeapon) != none || ST_SniperRifle(DetWeapon) != none || SDOM_ShockRifle(DetWeapon) != none)) {
 			// The client's verdict on this shot (IGPlus_HitCompare), and
 			// whether its drawn bodies said the opposite.
 			IGPlus_ClientHitVerdict = SM.DetChargeData & 11;
@@ -9203,8 +9204,11 @@ function IGPlus_NoteDeadShot(int MoveDeltaTime, float TimeStamp, int View, vecto
 
 	Verdict = (MoveDeltaTime & 0xF0) >> 4;
 	WeaponIndex = (MoveDeltaTime & 0x0E) >> 1;
+	// A shock move carries a hit verdict only from NextSDOM's rifle. A dead
+	// player keeps the weapons until DiscardInventory.
 	if (Verdict < IGPLUS_HIT_MISS || (Verdict & 3) == 3
-		|| (WeaponIndex != IGPLUS_DetWEAPON_SuperShockRifle && WeaponIndex != IGPLUS_DetWEAPON_SniperRifle))
+		|| (WeaponIndex != IGPLUS_DetWEAPON_SuperShockRifle && WeaponIndex != IGPLUS_DetWEAPON_SniperRifle
+			&& (WeaponIndex != IGPLUS_DetWEAPON_ShockRifle || FindInventoryType(class'SDOM_ShockRifle') == None)))
 		return;
 	IGPlus_HitStatDeadShots++;
 	if ((Verdict & 3) != 0)
@@ -9214,7 +9218,7 @@ function IGPlus_NoteDeadShot(int MoveDeltaTime, float TimeStamp, int View, vecto
 	IGPlus_EventLog("[DET-HIT]"@PlayerReplicationInfo.PlayerName@S);
 	if (bDrawDebugData)
 		ClientDebugMessage("Hit check (server):"@S);
-	if (WeaponIndex == IGPLUS_DetWEAPON_SuperShockRifle)
+	if (WeaponIndex != IGPLUS_DetWEAPON_SniperRifle)
 		IGPlus_SDNoteDeadShot(Verdict, 0, TimeStamp, View, ClientLoc);
 	else
 		IGPlus_SDNoteDeadShot(Verdict, 1, TimeStamp, View, ClientLoc);

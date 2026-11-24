@@ -843,6 +843,7 @@ function TraceFireAt(float Accuracy, rotator AimRot, vector AimLoc, vector DrawO
 	local ST_ShockProj OwnBall;
 	local vector OwnBallLoc;
 	local float BeamDist;
+	local vector RecHit;
 
 	PawnOwner = Pawn(Owner);
 	if (PawnOwner == none)
@@ -948,12 +949,14 @@ function TraceFireAt(float Accuracy, rotator AimRot, vector AimLoc, vector DrawO
 		}
 	}
 
-	// A miss ends where the beam ends.
+	// Against the shooter's own trace, before the damage, as the NextIG
+	// rifle's. A miss ends where the beam ends.
 	if (IGPlus_bShotRecord && bbP != None && IsDetActive()) {
+		RecHit = HitLocation;
 		if (Other == None)
-			bbP.IGPlus_SDNoteShot(None, false, StartTrace, AdjustedAim, EndTrace, 0);
-		else
-			bbP.IGPlus_SDNoteShot(Other, false, StartTrace, AdjustedAim, HitLocation, 0);
+			RecHit = EndTrace;
+		bbP.IGPlus_SDNoteShot(Other, false, StartTrace, AdjustedAim, RecHit, 0);
+		bbP.IGPlus_HitCompare(Other, false, StartTrace, vector(AdjustedAim), RecHit);
 	}
 
 	PendingSmokeLocation = SmokeLocation;

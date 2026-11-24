@@ -10,9 +10,10 @@ class SDOM_ShockRifle extends ST_ShockRifle;
 //   life, as the NewNet weapons (bbPlayer.IGPlus_DetSelectTimeFor).
 // - The shooter's own trace plays the hit sound and marker at the click,
 //   where the player's Hit Source is Client. The server's trace still decides.
+//   The shot's move takes that trace's verdict to the server, as the NextIG
+//   rifle's, for the shot record and for shots from the dead.
 // - The shooter's client always draws its own beam at the click, with no
 //   client setting: the NewNet sDOM rifle has no such setting.
-// - Each beam writes a shot record to server demos, as the NextIG rifle's.
 // - The ring shows as the NextIG rifle's does: at the click, or on a player
 //   once the server has counted the hit, by the player's Hit Effect Source.
 
@@ -61,12 +62,14 @@ simulated function HandleDetClientFire(bool bAlt, rotator StepView, vector StepL
 		WB = BP.IGPlus_GetWeaponImplementationBase();
 	Other = BP.IGPlus_ClientShotTrace(HitLocation, HitNormal, HitOffset, StartTrace + 10000 * X, StartTrace, WB);
 	BP.IGPlus_RingVictimPRI = None;
+	// The verdict rides the shot's move (bbPlayer.IGPlus_ClientShotVerdict).
+	if (Pawn(Other) == None || Other == BP || Pawn(Other).PlayerReplicationInfo == None)
+		BP.IGPlus_ClientShotVerdict(None, 0, MyDamageType, false);
 	if (Other == None || Other == BP)
 		return;
 
 	if (Pawn(Other) != None && Pawn(Other).PlayerReplicationInfo != None) {
-		BP.IGPlus_ClientHitPlayedTS = Level.TimeSeconds;
-		class'bbPlayerStatics'.static.PlayClientHitResponse(BP, Other, WS.ShockBeamDamage, MyDamageType);
+		BP.IGPlus_ClientShotVerdict(Other, WS.ShockBeamDamage, MyDamageType, false);
 		if (BP.Settings != None && BP.Settings.HitEffectSource == HESRC_Server) {
 			BP.IGPlus_RingHold(Pawn(Other), StartTrace, vect(0,0,0), HitLocation, HitOffset, HitNormal, class'ShockRifleSDOMRingEffect');
 			return;
