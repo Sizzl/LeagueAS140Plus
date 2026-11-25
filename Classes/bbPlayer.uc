@@ -18722,6 +18722,12 @@ simulated function IGPlus_PSClientCommand(byte Kind, byte F, class<Weapon> C) {
 		&& TS > IGPlus_PSTS
 		&& ((Kind == 2 && C != none && Cur.IsA(C.Name)) || (Kind == 1 && Cur.InventoryGroup == F)))
 		Target = Cur;
+	// SwitchToBestWeapon picking the weapon still up during a switch: stock
+	// clears the pending weapon and that weapon comes back up, in the same frame
+	// too ("switchweapon 8 | switchtobestweapon" with the best one in hand).
+	if (Target == none && Kind == 5 && Pend != none && Cur != none && IGPlus_WeaponHasAmmo(Cur)
+		&& IGPlus_BestWeapon() == Cur)
+		Target = Cur;
 	// Nothing to switch to, as far as we know. Just after a respawn or a
 	// pickup our new weapons or their ammo may not have reached us yet: the
 	// server decides, as stock does (its exec prints any no-ammo message).
@@ -18796,6 +18802,10 @@ simulated function IGPlus_PSClientCommand(byte Kind, byte F, class<Weapon> C) {
 			IGPlus_DetClearPendingFireTap();
 	}
 	xxServerPredictedSwitch(IGPlus_PSSerial, Target, IGPlus_PSFrom, TS, IGPlus_PSHolsterTS);
+	// Our pick of the best weapon is a guess: the server checks it against its
+	// own and sends us on if it differs.
+	if (Kind == 5 && IGPlus_PSActive)
+		xxServerPSCommand(IGPlus_PSSerial, Kind, F, C, TS);
 }
 
 // Client: stock GetWeapon's "<weapon> has no ammo" message; the server never
@@ -19262,7 +19272,8 @@ function IGPlus_PSServerAdvance(float StepTS) {
 	IGPlus_PSActive = false;
 }
 
-// Kind: 1 = SwitchWeapon(F), 2 = GetWeapon(C), 3 = NextWeapon, 4 = PrevWeapon.
+// Kind: 1 = SwitchWeapon(F), 2 = GetWeapon(C), 3 = NextWeapon, 4 = PrevWeapon,
+// 5 = SwitchToBestWeapon.
 // Entry point for the IG+ HUDs' exec stubs; falls back to the stock command for
 // any non-bbPlayer owner (spectators).
 static function IGPlus_HUDWeaponCommand(Actor HUDOwner, byte Kind, byte F, class<Weapon> C) {
@@ -19280,6 +19291,7 @@ static function IGPlus_HUDWeaponCommand(Actor HUDOwner, byte Kind, byte F, class
 		case 2: P.GetWeapon(C); break;
 		case 3: P.NextWeapon(); break;
 		case 4: P.PrevWeapon(); break;
+		case 5: P.SwitchToBestWeapon(); break;
 	}
 }
 
@@ -19321,6 +19333,7 @@ function IGPlus_RunWeaponCommand(byte Kind, byte F, class<Weapon> C) {
 		case 2: GetWeapon(C); break;
 		case 3: NextWeapon(); break;
 		case 4: PrevWeapon(); break;
+		case 5: SwitchToBestWeapon(); break;
 	}
 }
 
@@ -19384,6 +19397,7 @@ static final function string IGPlus_WeaponCommandName(byte Kind, byte F, class<W
 		case 2: return "GetWeapon"@C;
 		case 3: return "NextWeapon";
 		case 4: return "PrevWeapon";
+		case 5: return "SwitchToBestWeapon";
 	}
 	return "?";
 }
@@ -19407,6 +19421,50 @@ static final function Weapon IGPlus_FindGroupWeapon(Inventory Start, byte F) {
 			return W;
 	}
 	return none;
+}
+
+// The weapon SwitchToBestWeapon picks. The server asks stock RecommendWeapon.
+// The client can't (it is not simulated, and the weapons' AutoSwitchPriority is
+// set on the server only), so it rates each weapon as the weapons' own
+// SetSwitchPriority does, from our WeaponPriority list. A different pick on the
+// server is corrected through xxServerPSCommand.
+simulated function Weapon IGPlus_BestWeapon() {
+	local Inventory Inv;
+	local Weapon W, Best;
+	local float R, BestR, Rating;
+	local int UseAlt, Guard;
+
+	if (Inventory == none)
+		return none;
+	if (Role == ROLE_Authority)
+		return Inventory.RecommendWeapon(Rating, UseAlt);
+	for (Inv = Inventory; Inv != none && Guard < 100; Inv = Inv.Inventory) {
+		Guard++;
+		W = Weapon(Inv);
+		if (W == none)
+			continue;
+		R = IGPlus_ClientSwitchPriority(W);
+		// Stock keeps the first of equal ratings in chain order.
+		if (Best == none || R > BestR) {
+			Best = W;
+			BestR = R;
+		}
+	}
+	return Best;
+}
+
+simulated function float IGPlus_ClientSwitchPriority(Weapon W) {
+	local int i;
+
+	if (!IGPlus_WeaponHasAmmo(W)) {
+		if (W == Weapon)
+			return -0.5;
+		return -1;
+	}
+	for (i = 0; i < ArrayCount(WeaponPriority); i++)
+		if (WeaponPriority[i] != '' && W.IsA(WeaponPriority[i]))
+			return i;
+	return W.AutoSwitchPriority;
 }
 
 // Mirrors the switch execs below: Target = the weapon the command switches to,
@@ -19445,6 +19503,12 @@ simulated function bool IGPlus_ResolveWeaponCommand(byte Kind, byte F, class<Wea
 				return true;
 			}
 		}
+		return true;
+
+	case 5: // SwitchToBestWeapon
+		W = IGPlus_BestWeapon();
+		if (W != Cur)
+			Target = W;
 		return true;
 
 	case 3: // NextWeapon
