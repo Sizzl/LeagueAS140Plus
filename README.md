@@ -1381,6 +1381,7 @@ sDOM with the deterministic shock rifle. The rules are those of NewNetShockDOM. 
 * Armor and thigh pads give 150 armor at most. A health vial heals 7, a med box 100 and a health pack 199. The damage amplifier lasts 1500 seconds.
 * Belts, invisibility and the other pickups stay as the map made them.
 * A shot from a player who just died counts by the server setting [bEnableAllWeaponTrades](#benableallweapontrades).
+* A new server starts with ping compensation and [bEnableFireTimeOrder](#benablefiretimeorder) on, and with [PingCompensationMax](#pingcompensationmax) at 250.
 
 ## InstaGibPlus_11.MutKillFeed
 
@@ -2208,7 +2209,7 @@ Always on while [bEnableTickInterpolation](#benabletickinterpolation) is on.
 ## PingCompensationMax
 
 **Type: int**  
-**Default: 200 (250 in NextIG and NextSA)**  
+**Default: 200 (250 in NextIG, NextSA and NextSDOM)**  
 **Unit: ms**  
 
 Upper bound on the rewind. Players above this ping are compensated as if they had this ping.
@@ -2243,13 +2244,13 @@ NextIG and NextSA only. If True, a shot that reaches the server just after its s
 ## bEnableFireTimeOrder
 
 **Type: bool**  
-**Default: False** (True in NextIG and NextSA)  
+**Default: False** (True in NextIG, NextSA and NextSDOM)  
 
-Fire Time Order. It acts on the rifle of NextIG and on the sniper rifle in every mode.
+Fire Time Order. It acts on the rifles of NextIG and NextSDOM and on the sniper rifle in every mode.
 
 Without it the server runs a shot the moment it reads the shot's packet. Two shots that reach the server in the same tick run in the order their packets arrived. The later click can then win.
 
-If set to `True`, the server runs the shots of one tick in the order the players fired them. It adds no delay. A shooter killed by an earlier shot of the same tick loses their own shot, unless [bEnableTrades](#benabletrades) is on.
+If set to `True`, the server runs the shots of one tick in the order the players fired them. It adds no delay. A shooter killed by an earlier shot of the same tick loses their own shot, unless trades are on ([bEnableTrades](#benabletrades) in NextIG and NextSA, [bEnableAllWeaponTrades](#benableallweapontrades) in the other modes).
 
 ## RocketCompensatePing
 

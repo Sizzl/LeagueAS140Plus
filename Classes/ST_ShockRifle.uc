@@ -19,7 +19,7 @@ var float NextDetFireTS;
 var float DetShotDueTS;
 var float DetShotInterval;
 var vector IGPlus_OwnDiscBeamEnd; // client: our own disc, where this beam met it
-var bool IGPlus_bShotRecord; // server demos get a shot record per beam (NextSDOM)
+var bool IGPlus_bNextRifle; // NextSDOM: shot records and Fire Time Order, as the NextIG rifle
 
 simulated final function WeaponSettingsRepl FindWeaponSettings() {
 	local WeaponSettingsRepl S;
@@ -108,7 +108,10 @@ simulated function bool DetProcessStep(
 		return true;
 	bAlt = FireMode == 2;
 
-	if (AmmoType != none && AmmoType.AmmoAmount > 0) {
+	// Our client can be without the ammo of a new life's rifle at its first
+	// shot. The server's count decides, so we fire with it, or the server's
+	// shot has no beam here.
+	if ((AmmoType != none && AmmoType.AmmoAmount > 0) || (bServerSide == false && AmmoType == none)) {
 		// Fire-anim length from stock mesh data; see bbPlayer.IGPlus_DetNoteShot.
 		// Primary is capped at 0.5: legacy IG+ NormalFire ran a 0.5s fallback
 		// timer that always beat the 0.71s Fire1 anim, so 0.5 is the old feel.
@@ -225,7 +228,11 @@ function HandleDetServerFire(bool bAlt, rotator StepView, vector StepLoc) {
 	} else {
 		if (!bChangeWeapon && !IsInState('DownWeapon'))
 			DetPlayServerFireAnim(false);
-		DeterministicTraceFire(0.0, StepView, StepLoc);
+		// NextSDOM: traced once the tick's packets are all read, in the order
+		// the shots were fired (bbPlayer.IGPlus_QueueShot), as the NextIG rifle.
+		if (IGPlus_bNextRifle == false || bbPlayer(PawnOwner) == None
+				|| bbPlayer(PawnOwner).IGPlus_QueueShot(self, StepView, StepLoc) == false)
+			DeterministicTraceFire(0.0, StepView, StepLoc);
 	}
 }
 
@@ -843,6 +850,7 @@ function TraceFireAt(float Accuracy, rotator AimRot, vector AimLoc, vector DrawO
 	local ST_ShockProj OwnBall;
 	local vector OwnBallLoc;
 	local float BeamDist;
+	local vector RecHit;
 
 	PawnOwner = Pawn(Owner);
 	if (PawnOwner == none)
@@ -948,12 +956,14 @@ function TraceFireAt(float Accuracy, rotator AimRot, vector AimLoc, vector DrawO
 		}
 	}
 
-	// A miss ends where the beam ends.
-	if (IGPlus_bShotRecord && bbP != None && IsDetActive()) {
+	// Against the shooter's own trace, before the damage, as the NextIG
+	// rifle's. A miss ends where the beam ends.
+	if (IGPlus_bNextRifle && bbP != None && IsDetActive()) {
+		RecHit = HitLocation;
 		if (Other == None)
-			bbP.IGPlus_SDNoteShot(None, false, StartTrace, AdjustedAim, EndTrace, 0);
-		else
-			bbP.IGPlus_SDNoteShot(Other, false, StartTrace, AdjustedAim, HitLocation, 0);
+			RecHit = EndTrace;
+		bbP.IGPlus_SDNoteShot(Other, false, StartTrace, AdjustedAim, RecHit, 0);
+		bbP.IGPlus_HitCompare(Other, false, StartTrace, vector(AdjustedAim), RecHit);
 	}
 
 	PendingSmokeLocation = SmokeLocation;

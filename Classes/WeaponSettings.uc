@@ -185,7 +185,7 @@ var config bool  bEnableTrades;
 
 // Fire Time Order: rifle and sniper shots that reach the server in the same
 // tick run in the order they were fired, not in the order their packets
-// arrived (bbPlayer.IGPlus_QueueShot). Off here. NextIG and NextSA start with
+// arrived (bbPlayer.IGPlus_QueueShot). Off here. NextIG, NextSA and NextSDOM start with
 // it on (WeaponSettingsNext).
 var config bool  bEnableFireTimeOrder;
 

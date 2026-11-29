@@ -587,7 +587,7 @@ function bbCHSpectator ResolveOwnerBBSpectator() {
 	return bbCHSpectator(ResolveOwnerPawn());
 }
 
-// 0: every weapon (ST_Mutator), 1: NextIG, 2: NextSA.
+// 0: every weapon (ST_Mutator), 1: NextIG, 2: NextSA, 3: NextSDOM.
 function int WeaponSettingsMode() {
 	if (ResolveOwnerBBPlayer() != none)
 		return ResolveOwnerBBPlayer().IGPlus_WeaponSettingsMode;
@@ -1872,7 +1872,7 @@ function BeforePaint(Canvas C, float X, float Y) {
 	local float WndWidth;
 	local float Top;
 	local bool bAdmin;
-	local bool bShowSettings;
+	local bool bShowSettings, bShowBeam;
 	local bool bShowOther, bShowPickups, bShowSniper, bShowRifle;
 	local int Mode;
 
@@ -1924,14 +1924,15 @@ function BeforePaint(Canvas C, float X, float Y) {
 	ConfigureResponsiveWeaponControls(C, WndWidth);
 	Top = PaddingY;
 	bShowSettings = bAdmin && AreWeaponSettingsLoaded();
-	// NextIG and NextSA use a handful of these settings. Show those only:
-	// the rewind and hitbox ones, and the mode's own weapon. Save writes what
-	// was changed, so a hidden setting keeps its value.
+	// NextIG, NextSA and NextSDOM use a handful of these settings. Show those
+	// only: the rewind and hitbox ones, and the mode's own weapon. Save writes
+	// what was changed, so a hidden setting keeps its value.
 	Mode = WeaponSettingsMode();
 	bShowOther = bShowSettings && Mode == 0;
 	bShowPickups = bShowSettings && Mode == 0; // NextIG has none, NextSA leaves the map's pickups stock
 	bShowSniper = bShowSettings && (Mode == 0 || Mode == 2);
-	bShowRifle = bShowSettings && (Mode == 0 || Mode == 1); // the instagib rifle: reduced hitbox (its select and down have no setting in NextIG)
+	bShowRifle = bShowSettings && (Mode == 0 || Mode == 1 || Mode == 3); // the instagib rifle: reduced hitbox (its select and down have no setting in NextIG)
+	bShowBeam = bShowSettings && (Mode == 0 || Mode == 3); // NextSDOM's beam: damage and momentum, no select or down
 
 	LayoutControl(Lbl_Header, true, WndWidth, Top);
 	LayoutControl(Lbl_Status, true, WndWidth, Top);
@@ -1959,7 +1960,7 @@ function BeforePaint(Canvas C, float X, float Y) {
 	LayoutControl(Edit_PreciseRewindTimeMaxDeviationMs, bShowSettings, WndWidth, Top);
 	LayoutControl(Edit_PingCompensationMax, bShowSettings, WndWidth, Top);
 	LayoutControl(Chk_bEnableAnimationAdaptiveHeadHitbox, bShowSettings, WndWidth, Top);
-	LayoutControl(Chk_bEnableTrades, bShowSettings && Mode != 0, WndWidth, Top); // NextIG and NextSA only
+	LayoutControl(Chk_bEnableTrades, bShowSettings && (Mode == 1 || Mode == 2), WndWidth, Top); // NextIG and NextSA only
 	LayoutControl(Chk_bEnableFireTimeOrder, bShowSettings, WndWidth, Top);
 
 	LayoutControl(Lbl_Pickups, bShowPickups, WndWidth, Top);
@@ -2059,8 +2060,8 @@ function BeforePaint(Canvas C, float X, float Y) {
 	LayoutControl(Lbl_Shock, bShowRifle, WndWidth, Top);
 	LayoutControl(Edit_ShockSelectTime, bShowOther, WndWidth, Top);
 	LayoutControl(Edit_ShockDownTime, bShowOther, WndWidth, Top);
-	LayoutControl(Edit_ShockBeamDamage, bShowOther, WndWidth, Top);
-	LayoutControl(Edit_ShockBeamMomentum, bShowOther, WndWidth, Top);
+	LayoutControl(Edit_ShockBeamDamage, bShowBeam, WndWidth, Top);
+	LayoutControl(Edit_ShockBeamMomentum, bShowBeam, WndWidth, Top);
 	LayoutControl(Chk_ShockBeamUseReducedHitbox, bShowRifle, WndWidth, Top);
 	LayoutControl(Edit_ShockProjectileDamage, bShowOther, WndWidth, Top);
 	LayoutControl(Edit_ShockProjectileHurtRadius, bShowOther, WndWidth, Top);
@@ -2247,7 +2248,7 @@ defaultproperties
 	bEnableTradesText="Enable Trades"
 	bEnableTradesHelp="Weapon setting: a shot from a player who just died still counts. NextIG and NextSA read this in place of the server setting"
 	bEnableFireTimeOrderText="Enable Fire Time Order"
-	bEnableFireTimeOrderHelp="Weapon setting: rifle and sniper shots that reach the server in the same tick run in the order they were fired, not in the order their packets arrived. NextIG and NextSA start with it on"
+	bEnableFireTimeOrderHelp="Weapon setting: rifle and sniper shots that reach the server in the same tick run in the order they were fired, not in the order their packets arrived. NextIG, NextSA and NextSDOM start with it on"
 	PreciseRewindTimeMaxDeviationMsText="Precise Rewind Time Max Deviation"
 	PreciseRewindTimeMaxDeviationMsHelp="Weapon setting: how many ms the client's rewind may differ from the server's own ping before the server uses its old rewind"
 	PingCompensationMaxText="Ping Compensation Max"
