@@ -1156,6 +1156,8 @@ var float IGPlus_FlipFix_LandFrame, IGPlus_FlipFix_LandRate;
 var name IGPlus_FlipFix_CatchSeq;
 var float IGPlus_FlipFix_Lag, IGPlus_FlipFix_CatchTime;
 var bool IGPlus_FlipFix_bLogged;
+var int IGPlus_FlipFix_TurnSet;      // the turn into the landing (State 4): its set of frames and start
+var float IGPlus_FlipFix_TurnT0;
 // A blend drawn with transition frames (IGPlus_TransitionBegin): its target and
 // whether it has them, which pair (IGPlus_TransitionLayout), its start sets and
 // steps, the start key frame and the set nearest to it, the blend's first
@@ -1188,6 +1190,13 @@ const IGPLUS_FLIPFIX_FLIP_END_F = 0.935484; // on the female models: key frame 2
 const IGPLUS_FLIPFIX_MIN_FLIPPED = 0.2;   // how much of the drawn pose has to be a turned-over one
 const IGPLUS_FLIPFIX_FLIP_MEMORY = 0.2; // seconds a flip counts as just shown
 const IGPLUS_FLIPFIX_MAX_SPEED = 1.5;     // how much faster than its own speed the flip may play on
+const IGPLUS_FLIPFIX_MAX_PLAY_ON = 0.22;  // seconds: the longest a flip plays on after the landing
+const IGPLUS_FLIPFIX_EARLY_SPEED = 3.0;   // how much faster an early landing's flip may play on to keep to that
+const IGPLUS_FLIPFIX_TURN_FROM = 0.15;    // the turn's first set starts at this flip frame (IGPlus_TransitionMesh R)
+const IGPLUS_FLIPFIX_TURN_EVERY = 0.02;   // and each next one this much later in the flip
+const IGPLUS_FLIPFIX_TURN_STEPS = 16;     // frames in a set
+const IGPLUS_FLIPFIX_TURN_TIME = 0.18;    // seconds the turn takes
+const IGPLUS_FLIPFIX_TURN_BEFORE = 0.34;  // seconds of flip: a landing before this gets the turn (a flat one comes at about 0.4)
 const IGPLUS_FLIPFIX_BLEND_TIME = 0.1;    // seconds: a blend of our own
 const IGPLUS_FLIPFIX_SHORT_BLEND = 0.06;  // seconds: with less of the game's blend left, we blend ourselves
 const IGPLUS_FLIPFIX_CATCH_TIME = 0.35;   // seconds: a phase eases over to the game's
@@ -16978,6 +16987,23 @@ simulated function IGPlus_FlipFix_Pose(float Rate) {
 			return;
 		}
 	}
+	if (IGPlus_FlipFix_State == 4) {
+		// The model turns on over into the landing pose, on its own frames.
+		Part = (Level.TimeSeconds - IGPlus_FlipFix_TurnT0) / IGPLUS_FLIPFIX_TURN_TIME;
+		if (Part < 1.0) {
+			IGPlus_FlipFix_TurnDraw(Part, Seq, Frame, Model);
+			return;
+		}
+		IGPlus_FlipFix_State = 0;
+		IGPlus_FlipFix_Flipped = 0.0;
+		IGPlus_FlipFix_Remember('LandLgFr', 0.0, 0.0);
+		if (IGPlus_FlipFix_InAir(Seq) == false || Left < IGPLUS_FLIPFIX_SHORT_BLEND) {
+			IGPlus_FlipFix_Blend(Seq, IGPLUS_FLIPFIX_BLEND_TIME);
+			IGPlus_TransitionBegin('LandLgFr', 0.0, 0.0, Seq, -1.0);
+			IGPlus_FlipFix_BlendDraw();
+			return;
+		}
+	}
 	if (IGPlus_FlipFix_State == 2) {
 		IGPlus_FlipFix_LandFrame += IGPlus_FlipFix_LandRate * Dt;
 		bSame = Seq == IGPlus_FlipFix_LandSeq;
@@ -17062,12 +17088,22 @@ simulated function IGPlus_FlipFix_Pose(float Rate) {
 			// would be by now.
 			if (Mode == 2 && bStart && IGPlus_FlipFix_Flipped > 0.5
 				&& Level.TimeSeconds - IGPlus_FlipFix_FlipTime < IGPLUS_FLIPFIX_FLIP_MEMORY) {
-				IGPlus_FlipFix_Note(Seq, Left, "flip", bStart);
 				if (IGPlus_FlipFix_FlipRate <= 0.0)
 					IGPlus_FlipFix_FlipRate = 2.0;
-				IGPlus_FlipFix_State = 1;
 				IGPlus_FlipFix_FlipFrame = FMin(FlipEnd, IGPlus_FlipFix_FlipAt
 					+ IGPlus_FlipFix_FlipRate * (Level.TimeSeconds - IGPlus_FlipFix_FlipTime));
+				// A landing early in the flip (up a ramp, onto one, a jump on the landing):
+				// the body turns on into the landing pose, mostly inside its collision cylinder.
+				if (IGPlus_FlipFix_FlipFrame < IGPlus_FlipFix_FlipRate * IGPLUS_FLIPFIX_TURN_BEFORE
+					&& IGPlus_FlipFix_TurnStart(Model, IGPlus_FlipFix_FlipFrame, IGPlus_FlipFix_TurnSet)) {
+					IGPlus_FlipFix_Note(Seq, Left, "turn", bStart);
+					IGPlus_FlipFix_State = 4;
+					IGPlus_FlipFix_TurnT0 = Level.TimeSeconds;
+					IGPlus_FlipFix_TurnDraw(0.0, Seq, Frame, Model);
+					return;
+				}
+				IGPlus_FlipFix_Note(Seq, Left, "flip", bStart);
+				IGPlus_FlipFix_State = 1;
 				IGPlus_FlipFix_FlipSpeed = IGPlus_FlipFix_PlayOnSpeed(IGPlus_FlipFix_FlipRate, IGPlus_FlipFix_FlipFrame, FlipEnd, Left);
 				IGPlus_FlipFix_Remember('Flip', IGPlus_FlipFix_FlipFrame, 0.0);
 				IGPlus_FlipFix_Draw('Flip', IGPlus_FlipFix_FlipFrame);
@@ -17164,9 +17200,44 @@ simulated function IGPlus_FlipFix_Catch(name Seq, float Frame) {
 
 // The speed a flip at Frame plays on with, Rate its own and Left the seconds
 // left of the game's blend: just enough to end with that blend, 1.5 times at
-// most. At more the female flip (it lands about halfway) looks rushed.
+// most. At more the female flip (it lands about halfway) looks rushed. A landing
+// early in the flip (up a ramp, or a jump on the landing) would turn the model
+// over on the ground for up to a third of a second at that: it plays faster,
+// to end within IGPLUS_FLIPFIX_MAX_PLAY_ON.
 static function float IGPlus_FlipFix_PlayOnSpeed(float Rate, float Frame, float FlipEnd, float Left) {
-	return FClamp((FlipEnd - Frame) / FMax(Left, 0.05), Rate, IGPLUS_FLIPFIX_MAX_SPEED * Rate);
+	local float Speed;
+
+	Speed = FClamp((FlipEnd - Frame) / FMax(Left, 0.05), Rate, IGPLUS_FLIPFIX_MAX_SPEED * Rate);
+	if (FlipEnd - Frame > IGPLUS_FLIPFIX_MAX_PLAY_ON * Speed)
+		Speed = FMin((FlipEnd - Frame) / IGPLUS_FLIPFIX_MAX_PLAY_ON, IGPLUS_FLIPFIX_EARLY_SPEED * Rate);
+	return Speed;
+}
+
+// Does the model have turn frames for a landing at flip frame Frame? Set: the nearest set's number.
+static function bool IGPlus_FlipFix_TurnStart(int Model, float Frame, out int Set) {
+	if (Model < 0)
+		return false;
+	Set = int((Frame - IGPLUS_FLIPFIX_TURN_FROM) / IGPLUS_FLIPFIX_TURN_EVERY + 0.5);
+	return Frame > IGPLUS_FLIPFIX_TURN_FROM - 0.5 * IGPLUS_FLIPFIX_TURN_EVERY
+		&& Set < class'IGPlus_TransitionMesh'.default.TurnSets[Model];
+}
+
+// The frame of sequence R at part Part of the turn of set Set (the engine blends between a set's steps).
+static function float IGPlus_FlipFix_TurnFrame(int Set, float Part, int Sets) {
+	return (Set * IGPLUS_FLIPFIX_TURN_STEPS + FClamp(Part, 0.0, 1.0) * (IGPLUS_FLIPFIX_TURN_STEPS - 1)) / (Sets * IGPLUS_FLIPFIX_TURN_STEPS);
+}
+
+// Draws the turn at Part on the transition mesh. The head hitbox follows the game's animation
+// (Seq at Frame), which the server's has too.
+simulated function IGPlus_FlipFix_TurnDraw(float Part, name Seq, float Frame, int Model) {
+	IGPlus_NF_HeadSeq = Seq;
+	IGPlus_NF_HeadFrame = Frame;
+	IGPlus_NF_bHead = true;
+	IGPlus_NF_bMerged = true;
+	IGPlus_NF_bOn = false;
+	IGPlus_TransitionUseMesh();
+	AnimSequence = 'R';
+	AnimFrame = IGPlus_FlipFix_TurnFrame(IGPlus_FlipFix_TurnSet, Part, class'IGPlus_TransitionMesh'.default.TurnSets[Model]);
 }
 
 // Where the flip ends on a model (IGPlus_TransitionModel): where its transition frames start.
