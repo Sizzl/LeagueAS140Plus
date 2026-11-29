@@ -1128,6 +1128,9 @@ var int IGPlus_TI_AnimHead, IGPlus_TI_AnimNum;
 var name IGPlus_TI_RawSeq, IGPlus_TI_ShownSeq;
 var float IGPlus_TI_RawFrame, IGPlus_TI_ShownFrame, IGPlus_TI_ShownTween;
 var bool IGPlus_TI_bAnimSwapped;
+// What the last frame drew (demo playback puts it back only if the demo sent nothing newer).
+var name IGPlus_PB_Seq;
+var Mesh IGPlus_PB_Mesh;
 // Client, on another player's pawn: the engine's tween state as drawn (IGPlus_TweenPlaceholder).
 var IGPlus_TweenTrack IGPlus_Tween;
 // Client, on another player's pawn: its animation and SimAnim at the last
@@ -16493,8 +16496,26 @@ simulated event Tick(float DeltaTime) {
 		IGPlus_MT_LastSim = SimAnim;
 	}
 
+	// Played back, no view of ours puts the animation a frame drew back after it
+	// (our PostRender does that): it is put back here, before this frame's.
+	if ((IGPlus_TI_bAnimSwapped || IGPlus_NF_bMesh) && Level.NetMode == NM_Client && IGPlus_InDemoPlayback()) {
+		if (AnimSequence != IGPlus_PB_Seq)
+			IGPlus_TI_bAnimSwapped = false;
+		if (Mesh != IGPlus_PB_Mesh)
+			IGPlus_NF_bMesh = false;
+		IGPlus_AnimRestore();
+	}
+
 	if (IGPlus_ShowRealModelsInDemo())
 		IGPlus_DemoRestoreRealModel();
+
+	// A client demo records the animation a frame drew, and the turn into a
+	// landing and the blend after it are drawn with frames of another mesh:
+	// played back, the model would show its first frame. The landing is drawn.
+	if (Level.NetMode == NM_Client && Mesh != None && AnimSequence != '' && HasAnim(AnimSequence) == false && IGPlus_InDemoPlayback()) {
+		AnimSequence = 'LandLgFr';
+		AnimFrame = 0.0;
+	}
 
 	if (IGPlus_TI_Use()) {
 		if (IGPlus_LocationOffsetFix_Moved)
@@ -16505,6 +16526,8 @@ simulated event Tick(float DeltaTime) {
 	// With Tick Interpolation on a player's client IGPlus_TI_AnimAfter has done this.
 	if (Role == ROLE_SimulatedProxy && Level.NetMode == NM_Client)
 		IGPlus_FlipFix_Plain();
+	IGPlus_PB_Seq = AnimSequence;
+	IGPlus_PB_Mesh = Mesh;
 }
 
 // Client, on another player's pawn (Tick Interpolation): the tick number of
@@ -17095,7 +17118,7 @@ simulated function IGPlus_FlipFix_Pose(float Rate) {
 				// A landing early in the flip (up a ramp, onto one, a jump on the landing):
 				// the body turns on into the landing pose, mostly inside its collision cylinder.
 				if (IGPlus_FlipFix_FlipFrame < IGPlus_FlipFix_FlipRate * IGPLUS_FLIPFIX_TURN_BEFORE
-					&& IGPlus_FlipFix_TurnStart(Model, IGPlus_FlipFix_FlipFrame, IGPlus_FlipFix_TurnSet)) {
+					&& IGPlus_FlipFix_TurnStart(Model, IGPlus_FlipFix_FlipFrame * IGPlus_TransitionFlipPart(Mesh.Name), IGPlus_FlipFix_TurnSet)) {
 					IGPlus_FlipFix_Note(Seq, Left, "turn", bStart);
 					IGPlus_FlipFix_State = 4;
 					IGPlus_FlipFix_TurnT0 = Level.TimeSeconds;
@@ -17316,6 +17339,15 @@ static function int IGPlus_TransitionModel(Mesh M) {
 		case 'IGPlus_FSoldier': case 'IGPlus_FSoldierM': return 6;
 	}
 	return -1;
+}
+
+// A female model forced on a male player plays the first 22 of the female
+// flip's 31 frames over the male flip's time. Its turn frames are the female
+// model's, so a place in its flip is that part of the way through theirs.
+static function float IGPlus_TransitionFlipPart(name M) {
+	if (M == 'IGPlus_FCommandoM' || M == 'IGPlus_FSoldierM')
+		return 22.0 / 31.0;
+	return 1.0;
 }
 
 // The transition mesh of this pawn's model, for this frame only.
