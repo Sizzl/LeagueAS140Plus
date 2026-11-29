@@ -6982,7 +6982,7 @@ function IGPlus_ApplyServerMove(IGPlus_ServerMove SM) {
 			IGPlus_bShotDrawnDiffers = (SM.DetChargeData & IGPLUS_HIT_DRAWNDIFF) != 0;
 		}
 		// The eye height the client traced this move's shot from.
-		if (ST_SuperShockRifle(DetWeapon) != none || ST_SniperRifle(DetWeapon) != none)
+		if (ST_SuperShockRifle(DetWeapon) != none || ST_SniperRifle(DetWeapon) != none || SDOM_ShockRifle(DetWeapon) != none)
 			IGPlus_ShotEyeByte = SM.ShotEye;
 		bDetStepOK = SM.bDetReady && IGPlus_DetFireClockOK();
 		IGPlus_DetProcessStep(
@@ -9282,7 +9282,7 @@ simulated function bool IGPlus_TakeClientHeadshot() {
 	return true;
 }
 
-// Client, NextIG and NextSA without trades: our own trace's killing hit still
+// Client, the Next modes without trades: our own trace's killing hit still
 // waited for the server (IGPlus_TakeClientHit) when we died, or when someone
 // else killed its target. The server had us or them dead before that shot
 // came, so it never counts. "Lost Trade" shows, in the place of a "Head Shot"
@@ -9294,7 +9294,7 @@ simulated function IGPlus_LostTradeCheck(string Why) {
 		return;
 	if (IGPlus_ClientHitPlayedTS <= 0.0 || Level.TimeSeconds - IGPlus_ClientHitPlayedTS > 0.6 || IGPlus_bClientHitKills == false)
 		return;
-	if (IGPlus_WeaponSettingsMode != 1 && IGPlus_WeaponSettingsMode != 2)
+	if (IGPlus_WeaponSettingsMode < 1 || IGPlus_WeaponSettingsMode > 3)
 		return;
 	WS = GetWeaponSettings();
 	if (WS == None || WS.bEnableTrades)
@@ -9589,14 +9589,14 @@ function IGPlus_NoteDeadShot(int MoveDeltaTime, float TimeStamp, int View, vecto
 		IGPlus_SDNoteDeadShot(Verdict, 1, TimeStamp, View, ClientLoc);
 }
 
-// Do the deterministic weapons trade here? NextIG and NextSA have their own
-// switch in the weapon settings (bEnableTrades, off by default: InstaGib and
-// Sniper Arena are played without trades). Everywhere else the server setting
-// decides (bEnableAllWeaponTrades).
+// Do the deterministic weapons trade here? The Next modes have their own
+// switch in the weapon settings (bEnableTrades, off by default: InstaGib,
+// Sniper Arena and sDOM are played without trades). Everywhere else the
+// server setting decides (bEnableAllWeaponTrades).
 function bool IGPlus_DetTradesEnabled() {
 	local WeaponSettingsRepl WS;
 
-	if (IGPlus_WeaponSettingsMode == 1 || IGPlus_WeaponSettingsMode == 2) {
+	if (IGPlus_WeaponSettingsMode >= 1 && IGPlus_WeaponSettingsMode <= 3) {
 		WS = GetWeaponSettings();
 		return WS != None && WS.bEnableTrades;
 	}

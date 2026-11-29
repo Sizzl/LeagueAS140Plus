@@ -1960,7 +1960,7 @@ function BeforePaint(Canvas C, float X, float Y) {
 	LayoutControl(Edit_PreciseRewindTimeMaxDeviationMs, bShowSettings, WndWidth, Top);
 	LayoutControl(Edit_PingCompensationMax, bShowSettings, WndWidth, Top);
 	LayoutControl(Chk_bEnableAnimationAdaptiveHeadHitbox, bShowSettings, WndWidth, Top);
-	LayoutControl(Chk_bEnableTrades, bShowSettings && (Mode == 1 || Mode == 2), WndWidth, Top); // NextIG and NextSA only
+	LayoutControl(Chk_bEnableTrades, bShowSettings && (Mode == 1 || Mode == 2 || Mode == 3), WndWidth, Top); // the Next modes only
 	LayoutControl(Chk_bEnableFireTimeOrder, bShowSettings, WndWidth, Top);
 
 	LayoutControl(Lbl_Pickups, bShowPickups, WndWidth, Top);
@@ -2246,7 +2246,7 @@ defaultproperties
 	TickInterpLockHelp="Weapon setting: on because Tick Interpolation is on"
 	ReducedHitboxOffHelp="Weapon setting: off because every Use Reduced Hitbox setting is off"
 	bEnableTradesText="Enable Trades"
-	bEnableTradesHelp="Weapon setting: a shot from a player who just died still counts. NextIG and NextSA read this in place of the server setting"
+	bEnableTradesHelp="Weapon setting: a shot from a player who just died still counts. NextIG, NextSA and NextSDOM read this in place of the server setting"
 	bEnableFireTimeOrderText="Enable Fire Time Order"
 	bEnableFireTimeOrderHelp="Weapon setting: rifle and sniper shots that reach the server in the same tick run in the order they were fired, not in the order their packets arrived. NextIG, NextSA and NextSDOM start with it on"
 	PreciseRewindTimeMaxDeviationMsText="Precise Rewind Time Max Deviation"

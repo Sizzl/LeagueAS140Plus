@@ -16,6 +16,9 @@ class SDOM_ShockRifle extends ST_ShockRifle;
 //   client setting: the NewNet sDOM rifle has no such setting.
 // - The ring shows as the NextIG rifle's does: at the click, or on a player
 //   once the server has counted the hit, by the player's Hit Effect Source.
+// - The hit line is the NextIG rifle's: it starts at the eye, with the same
+//   eye height on both sides, and crosses the whole map, as the NewNet sDOM
+//   rifle's did. The drawn beam still leaves the gun.
 
 // Both buttons fire the beam, at the beam's rate.
 simulated function bool DetProcessStep(
@@ -57,10 +60,10 @@ simulated function HandleDetClientFire(bool bAlt, rotator StepView, vector StepL
 
 	yModInit();
 	GetAxes(StepView, X, Y, Z);
-	StartTrace = StepLoc + CDO + yMod * Y + FireOffset.Z * Z;
+	StartTrace = StepLoc + BP.IGPlus_ClientShotEye() * vect(0,0,1);
 	if (WS.ShockBeamUseReducedHitbox)
 		WB = BP.IGPlus_GetWeaponImplementationBase();
-	Other = BP.IGPlus_ClientShotTrace(HitLocation, HitNormal, HitOffset, StartTrace + 10000 * X, StartTrace, WB);
+	Other = BP.IGPlus_ClientShotTrace(HitLocation, HitNormal, HitOffset, StartTrace + IGPLUS_NEXT_BEAM_RANGE * X, StartTrace, WB);
 	BP.IGPlus_RingVictimPRI = None;
 	// The verdict rides the shot's move (bbPlayer.IGPlus_ClientShotVerdict).
 	if (Pawn(Other) == None || Other == BP || Pawn(Other).PlayerReplicationInfo == None)

@@ -19,7 +19,10 @@ var float NextDetFireTS;
 var float DetShotDueTS;
 var float DetShotInterval;
 var vector IGPlus_OwnDiscBeamEnd; // client: our own disc, where this beam met it
-var bool IGPlus_bNextRifle; // NextSDOM: shot records and Fire Time Order, as the NextIG rifle
+var bool IGPlus_bNextRifle; // NextSDOM: shot records, Fire Time Order and the hit line of the NextIG rifle
+
+// The NextIG rifle's reach (ST_SuperShockRifle): the whole map.
+const IGPLUS_NEXT_BEAM_RANGE = 100000.0;
 
 simulated final function WeaponSettingsRepl FindWeaponSettings() {
 	local WeaponSettingsRepl S;
@@ -396,6 +399,12 @@ simulated function ClientTraceFire(
 	StartTrace = AimLoc + CDO + yMod * Y + FireOffset.Z * Z;
 
 	EndTrace = StartTrace + (10000 * X);
+	// NextSDOM: the hit line starts at the eye and crosses the whole map, as
+	// the NextIG rifle's. The drawn beam still leaves the gun (SmokeLocation).
+	if (IGPlus_bNextRifle && bbP != None) {
+		StartTrace = AimLoc + bbP.IGPlus_ClientShotEye() * vect(0,0,1);
+		EndTrace = StartTrace + IGPLUS_NEXT_BEAM_RANGE * X;
+	}
 	
 	SmokeLocation = AimLoc + CDO + (FireOffset.X + 20) * X + yMod * Y + FireOffset.Z * Z;
 
@@ -867,6 +876,14 @@ function TraceFireAt(float Accuracy, rotator AimRot, vector AimLoc, vector DrawO
 	// shooter where others see it. The shooter's own lift counts where that
 	// screen had it too (bbPlayer.IGPlus_TraceMover), the real one not at all.
 	bbP = bbPlayer(PawnOwner);
+	// NextSDOM: from the eye, as on the shooter's client (ClientTraceFire),
+	// with the eye height its move brought (bbPlayer.IGPlus_ServerShotEye).
+	if (IGPlus_bNextRifle && PlayerPawn(Owner) != None) {
+		if (bbP != None && IsDetActive())
+			StartTrace = AimLoc + bbP.IGPlus_ServerShotEye() * vect(0,0,1);
+		else
+			StartTrace = AimLoc + PawnOwner.EyeHeight * vect(0,0,1);
+	}
 	if (IsPingCompEnabled() && bbP != None)
 		LiftLead = bbP.IGPlus_OwnLiftLead();
 	if (LiftLead != vect(0,0,0))
@@ -887,7 +904,10 @@ function TraceFireAt(float Accuracy, rotator AimRot, vector AimLoc, vector DrawO
 		else
 			AdjustedAim = AimRot;
 		
-		EndTrace += (10000 * vector(AdjustedAim)); 
+		if (IGPlus_bNextRifle)
+			EndTrace += IGPLUS_NEXT_BEAM_RANGE * vector(AdjustedAim);
+		else
+			EndTrace += (10000 * vector(AdjustedAim));
 	}
 
 	Tracked = None;

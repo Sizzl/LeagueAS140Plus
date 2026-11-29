@@ -24,7 +24,7 @@ class NextSDOM extends ST_Mutator;
 
 function InitializeWeapons() {
 	WImp = Spawn(class'IGPlus_WeaponImplementationBase');
-	WImp.InitWeaponSettings("WeaponSettingsShockDOM", 0, true);
+	WImp.InitWeaponSettings("WeaponSettingsShockDOM", 3, true);
 }
 
 // As Arena.AlwaysKeep.

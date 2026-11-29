@@ -208,11 +208,14 @@ var config int   HealthPackHealingAmount;
 // after it. A setting that is not in the ini keeps its default.
 // A new setting has to be added here, or it stays in those sections.
 function TrimConfigTo(int Mode) {
-	if (Mode != 1 && Mode != 2) {
-		// Not read outside NextIG and NextSA.
+	if (Mode != 1 && Mode != 2 && Mode != 3) {
+		// Not read outside the Next modes.
 		ClearConfig("bEnableTrades");
 		return;
 	}
+	// NextSDOM keeps the rest of its section.
+	if (Mode == 3)
+		return;
 	ClearConfig("bReplaceImpactHammer");
 	ClearConfig("bReplaceTranslocator");
 	ClearConfig("bReplaceEnforcer");
