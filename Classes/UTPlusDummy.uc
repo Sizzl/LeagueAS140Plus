@@ -475,6 +475,10 @@ function CompSwap(UTPlusSnapshot SnapA, UTPlusSnapshot SnapB, float Alpha, float
 	if (Actual == None || Actual.bDeleteMe || SnapA == None || bCompActive)
 		return;
 
+	// Only a hold or a carry sets these. The hit line reads them after every shot.
+	CompGap = 0;
+	CompCarry = 0;
+
 	// A player is never put back to a moment in which they could not be hit.
 	// With Ping Compensated Spawn a respawned player is hidden and without
 	// collision until their first move as alive, and the moves their client
