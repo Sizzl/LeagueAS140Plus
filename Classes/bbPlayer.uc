@@ -4703,13 +4703,10 @@ function IGPlus_PRTNote(int Data) {
 	// (A queued move ran IGPlus_ABDelayMs after it arrived, Adaptive
 	// Buffering: the report is that much older than our ping.)
 	// Older than our ping says by more than the deviation: more rewind than
-	// the line can explain. Younger: checked against the lowest of our last
-	// readings, as a moment of lag raises the readings after it for a while
-	// while the player's screen is current again. A younger picture gives
-	// a shot nothing.
+	// the line can explain. A younger report is kept: it gives a shot less
+	// rewind, and our readings stay high for a while after a moment of lag.
 	else if (IGPlus_PRTServerPing > 0
-		&& (IGPlus_PRTLagMs > IGPlus_PRTServerPing + IGPlus_ABDelayMs + WS.PreciseRewindTimeMaxDeviationMs
-			|| IGPlus_PRTLagMs < IGPlus_PingLowMs() + IGPlus_ABDelayMs - WS.PreciseRewindTimeMaxDeviationMs))
+		&& IGPlus_PRTLagMs > IGPlus_PRTServerPing + IGPlus_ABDelayMs + WS.PreciseRewindTimeMaxDeviationMs)
 		IGPlus_PRTReason = "server ping"@int(IGPlus_PRTServerPing)@"ms";
 	IGPlus_PRTLagMs = FMax(0, IGPlus_PRTLagMs);
 }
@@ -4781,10 +4778,9 @@ function IGPlus_PRTNoteInterp(int Data, WeaponSettingsRepl WS) {
 		IGPlus_PRTReason = "report ahead of our clock";
 	else if (IGPlus_PRTLagMs > WS.PingCompensationMax + IGPlus_RewindExtraMs(1.0))
 		IGPlus_PRTReason = "above PingCompensationMax";
-	// (Younger: against the lowest of our last readings, see IGPlus_PRTNote.)
+	// (A younger report is kept, see IGPlus_PRTNote.)
 	else if (IGPlus_PRTServerPing > 0
-		&& (IGPlus_PRTLagMs < IGPlus_PingLowMs() + IGPlus_ABDelayMs - WS.PreciseRewindTimeMaxDeviationMs
-			|| IGPlus_PRTLagMs > MaxLag + IGPlus_ABDelayMs + WS.PreciseRewindTimeMaxDeviationMs))
+		&& IGPlus_PRTLagMs > MaxLag + IGPlus_ABDelayMs + WS.PreciseRewindTimeMaxDeviationMs)
 		IGPlus_PRTReason = "server ping"@int(IGPlus_PRTServerPing)@"ms";
 	IGPlus_PRTLagMs = FMax(0, IGPlus_PRTLagMs);
 }
