@@ -2250,7 +2250,7 @@ defaultproperties
 	bEnableFireTimeOrderText="Enable Fire Time Order"
 	bEnableFireTimeOrderHelp="Weapon setting: rifle and sniper shots that reach the server in the same tick run in the order they were fired, not in the order their packets arrived. NextIG, NextSA and NextSDOM start with it on"
 	PreciseRewindTimeMaxDeviationMsText="Precise Rewind Time Max Deviation"
-	PreciseRewindTimeMaxDeviationMsHelp="Weapon setting: how many ms the client's rewind may differ from the server's own ping before the server uses its old rewind"
+	PreciseRewindTimeMaxDeviationMsHelp="Weapon setting: if the client's rewind is longer than the server's own ping by more than this many ms, the server uses its old rewind"
 	PingCompensationMaxText="Ping Compensation Max"
 	PingCompensationMaxHelp="Weapon setting: Ping Compensation Max"
 	bEnableAnimationAdaptiveHeadHitboxText="Enable Animation Adaptive Head Hitbox"

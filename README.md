@@ -2200,7 +2200,7 @@ If enabled, hitscan shots are tested against where targets were on the shooter's
 
 Each hitscan shot tells the server which update the shooter's screen showed and how far past it the screen had moved the players. The server places every player the same way. Network jitter and ping changes then no longer move the rewound players. Your moves also carry this report while your own [deterministic translocator](#benabledeterministictranslocator) disc flies. The server uses it to stop the disc on players where you saw them. Shots traced later in the tick use the same report: minigun, pulse beam and enforcer refire. With bEnableWarpFix on, a player whose packets stalled for longer than WarpFixDelay stays where clients hold them.
 
-The server doesn't use a report that differs from its own ping reading by more than [PreciseRewindTimeMaxDeviationMs](#preciserewindtimemaxdeviationms), or that is older than [PingCompensationMax](#pingcompensationmax) allows. Then it moves the players back by the lowest of its last four ping readings, plus the delays of Adaptive Buffering and Tick Interpolation. Reports are not used with bEnableInputReplication. When the server moves players back by a ping, it places each one between the two saved positions around that moment, not at the older one.
+The server doesn't use a report that is older than its own ping reading by more than [PreciseRewindTimeMaxDeviationMs](#preciserewindtimemaxdeviationms), or older than [PingCompensationMax](#pingcompensationmax) allows. Then it moves the players back by the lowest of its last four ping readings, plus the delays of Adaptive Buffering and Tick Interpolation. Reports are not used with bEnableInputReplication. When the server moves players back by a ping, it places each one between the two saved positions around that moment, not at the older one.
 
 Older versions had these parts as their own settings, bEnableSubTickCompensation and bEnablePreciseRewindTime. A value left in the ini for either one does nothing.
 
@@ -2232,7 +2232,7 @@ A shock combo on its owner's own ball goes off where the owner saw the ball. If 
 **Default: 60**  
 **Unit: ms**  
 
-How far the rewind a shot reports (see [bEnablePingCompensation](#benablepingcompensation)) may differ from the server's own ping measurement before the server does not use it. Limits how much extra rewind a modified client can claim. A rewind longer than the ping is checked against the newest reading. A shorter one is checked against the lowest of the last four readings (two a second): a moment of lag raises the readings that follow it for a while, when the player's screen is already current again, and a younger picture gives a shot no advantage.
+Each shot reports its rewind (see [bEnablePingCompensation](#benablepingcompensation)). If that rewind is longer than the server's own ping measurement by more than this, the server doesn't use the report. This limits how much extra rewind a modified client can claim. The server always uses a report that is shorter than the ping, because it gives the shot less rewind.
 
 ## bEnableTrades
 
