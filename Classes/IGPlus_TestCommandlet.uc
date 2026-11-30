@@ -534,6 +534,17 @@ function TestTickInterp() {
 		"TickInterp_an_age_report_never_carries_the_mark_bit");
 	LogTestResult(class'bbPlayer'.static.IGPlus_TI_FullTick(250, 1020) == 1018,
 		"TickInterp_stamp_two_ticks_back");
+	// A count from a base: no move while it is small, then a whole number of
+	// 2048 ticks, and the report of a late tick reads the same from both ends.
+	LogTestResult(class'bbPlayer'.static.IGPlus_TI_BaseShift(61439) == 0
+		&& class'bbPlayer'.static.IGPlus_TI_BaseShift(1910377) == 1904640
+		&& class'bbPlayer'.static.IGPlus_TI_BaseShift(-5) == -6144,
+		"TickInterp_base_moves_in_steps_of_2048");
+	P = class'bbPlayer'.static.IGPlus_TI_Pack(1910377.0 - 1904640.0 + 0.371);
+	LogTestResult(Abs(class'bbPlayer'.static.IGPlus_TI_Unpack(P, 1910388 - 1906688) - (1910377.0 - 1906688.0 + 0.371)) < 0.005,
+		"TickInterp_report_of_a_late_tick_keeps_its_fraction");
+	LogTestResult(class'bbPlayer'.static.IGPlus_TI_Str(5737.375, 1904640) == "1910377.375000",
+		"TickInterp_log_shows_the_whole_tick_number");
 	LogTestResult(class'bbPlayer'.static.IGPlus_TI_FullTick(2, 1023) == 1026,
 		"TickInterp_stamp_ahead_of_our_own_number");
 	LogTestResult(class'bbPlayer'.static.IGPlus_TI_FullTick(255, 1023) == 1023,
