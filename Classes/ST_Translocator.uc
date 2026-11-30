@@ -306,7 +306,7 @@ function Translocate()
 	local bbPlayer bbP;
 	local vector StartLoc, DiscLoc, Dest;
 	local string DiscInfo;
-	local bool bDiscOut, bRewoundTelefrag;
+	local bool bDiscOut, bRewoundTelefrag, bPassLive;
 
 	bbP = bbPlayer(Owner);
 
@@ -335,6 +335,15 @@ function Translocate()
 	}
 	StartLoc = Owner.Location;
 
+	// The telefrag goes by the thrower's screen only (IGPlus_DetRewoundTelefrag).
+	// A body that is at the landing spot on the server but not on that screen
+	// is not gibbed: we land without blocking players, then step out beside it
+	// (bbPlayer.IGPlus_TlocStepAside). A teammate there keeps stock's refusal.
+	bPassLive = bRewoundTelefrag && bbP != None && bDiscOut && bbP.bBlockPlayers
+		&& IGPlus_TeammateAt(bbP, Dest) == false;
+	if (bPassLive)
+		bbP.SetCollision(bbP.bCollideActors, bbP.bBlockActors, false);
+
 	// Call base translocate - this will use whatever location TTarget is currently at.
 	// The thrower's client made this translocate too (its move's count is one
 	// ahead of ours) and played the teleport sound then: everyone else hears
@@ -354,6 +363,10 @@ function Translocate()
 
 	if (bRewoundTelefrag && bbP != None && bbP.Health > 0 && VSize(Owner.Location - StartLoc) > 1.0)
 		IGPlus_DetRewoundTelefrag(bbP);
+	if (bPassLive && bbP.Health > 0)
+		bbP.IGPlus_TlocStepAside();
+	else if (bPassLive)
+		bbP.IGPlus_TlocPassCheck();
 
 	// If we used a historical position, restore the target's original location
 	// (although it's likely destroyed by now)
@@ -1822,12 +1835,13 @@ simulated function IGPlus_DetPredictBoost(vector Momentum) {
 // and whoever overlaps us there is telefragged. Never a teammate in a team
 // game: stock refuses a move into a teammate's body (TournamentPlayer.EncroachingOn),
 // so it never telefrags one, and gibbedBy goes straight to Died, past that
-// test and past the team damage rule. Stock's own telefrag stays: someone
-// standing here now is telefragged as before. The client sends nothing for this.
+// test and past the team damage rule. This is the only telefrag: Translocate
+// lands beside bodies that are here only on the server. The client sends
+// nothing for this.
 function IGPlus_DetRewoundTelefrag(bbPlayer P) {
 	local IGPlus_WeaponImplementationBase WImpBase;
 	local UTPlusDummy D;
-	local Pawn Victims[8], Near;
+	local Pawn Victims[8], Near, Live;
 	local int n, i, RewindMs;
 	local float Gap, NearGap, NearDZ;
 
@@ -1867,9 +1881,37 @@ function IGPlus_DetRewoundTelefrag(bbPlayer P) {
 			P.IGPlus_DetTlocLog("telefrag-near", "nearest="$Near.GetHumanName()@"gap="$int(NearGap)@"dz="$int(NearDZ)
 				@"liveGap="$int(VSize((Near.Location - P.Location) * vect(1,1,0)))@"rewindMs="$RewindMs);
 	}
+	// A body we landed in on the server that the thrower's screen had elsewhere.
+	for (Live = Level.PawnList; Live != None; Live = Live.NextPawn) {
+		if (Live == P || Live.Health <= 0 || Live.bCollideActors == false || Live.PlayerReplicationInfo == None
+			|| IGPlus_CylindersOverlap(P.Location, P.CollisionRadius, P.CollisionHeight,
+				Live.Location, Live.CollisionRadius, Live.CollisionHeight) == false)
+			continue;
+		for (i = 0; i < n; i++)
+			if (Victims[i] == Live)
+				break;
+		if (i == n)
+			P.IGPlus_DetTlocLog("passed-live", "player="$Live.GetHumanName()
+				@"liveGap="$int(VSize((Live.Location - P.Location) * vect(1,1,0)))@"rewindMs="$RewindMs);
+	}
 	for (i = 0; i < n; i++)
 		if (Victims[i] != None && Victims[i].bDeleteMe == false && Victims[i].Health > 0)
 			Victims[i].gibbedBy(P);
+}
+
+// A teammate's body at Dest: stock refuses that translocate (TournamentPlayer.EncroachingOn).
+function bool IGPlus_TeammateAt(bbPlayer P, vector Dest) {
+	local Pawn O;
+
+	if (P.GameReplicationInfo == None || P.GameReplicationInfo.bTeamGame == false || P.PlayerReplicationInfo == None)
+		return false;
+	for (O = Level.PawnList; O != None; O = O.NextPawn)
+		if (O != P && O.Health > 0 && O.bBlockPlayers && O.PlayerReplicationInfo != None
+			&& O.PlayerReplicationInfo.Team == P.PlayerReplicationInfo.Team
+			&& IGPlus_CylindersOverlap(Dest, P.CollisionRadius, P.CollisionHeight,
+				O.Location, O.CollisionRadius, O.CollisionHeight))
+			return true;
+	return false;
 }
 
 // Do two upright collision cylinders overlap?
