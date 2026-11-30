@@ -310,7 +310,8 @@ function CompStartSeen(float SeenTime, float ViewTime) {
 // R's tick and the next one.
 // DelayTicks: the delay that screen drew players with, in ticks. LeadTicks:
 // how far ahead of them it had the lifts (bbPlayer.IGPlus_TI_Lead).
-function CompStartTick(float R, float TickLen, optional bool bPast, optional bool bHeld, optional int Span, optional float DelayTicks, optional float LeadTicks) {
+// Base: the tick number R is counted from (bbPlayer.IGPlus_TI_BaseShift).
+function CompStartTick(float R, float TickLen, optional bool bPast, optional bool bHeld, optional int Span, optional float DelayTicks, optional float LeadTicks, optional int Base) {
 	local int Idx, Scans, TickA, TickB;
 	local UTPlusSnapshot Snap, A, B;
 	local bool bHoldAfter;
@@ -319,10 +320,10 @@ function CompStartTick(float R, float TickLen, optional bool bPast, optional boo
 	if (Actual == none || Actual.bDeleteMe || Actual.Health <= 0)
 		return;
 
-	NoteLift(R + DelayTicks, TickLen, DelayTicks, LeadTicks);
+	NoteLift(R + DelayTicks, TickLen, DelayTicks, LeadTicks, Base);
 
-	TickA = int(R) - (Span & 3);
-	TickB = int(R) + 1 + ((Span >> 2) & 3);
+	TickA = Base + int(R) - (Span & 3);
+	TickB = Base + int(R) + 1 + ((Span >> 2) & 3);
 
 	Idx = DataIndex;
 	for (Scans = 0; Scans < arraycount(Data); Scans++) {
@@ -360,7 +361,7 @@ function CompStartTick(float R, float TickLen, optional bool bPast, optional boo
 				class'bbPlayer'.static.IGPlus_TI_WireLoc(B.Loc), B.Tick - A.Tick, TickLen))
 			CompSwap(A, None, 0.0, 0.0);
 		else
-			CompSwap(A, B, (R - float(A.Tick)) / float(B.Tick - A.Tick), 0.0);
+			CompSwap(A, B, (R - float(A.Tick - Base)) / float(B.Tick - A.Tick), 0.0);
 	} else {
 		// Held after A: a hold snapshot followed it, or the hold began in A's
 		// own tick. Adaptive Buffering holds a player in the tick their last
@@ -368,7 +369,7 @@ function CompStartTick(float R, float TickLen, optional bool bPast, optional boo
 		// is the move's, with bHeld set and no hold snapshot after it. The
 		// clients stop the player there, so the rewind does not carry them on.
 		CompSwap(A, None, -1.0, A.ServerTimeStamp
-			+ class'bbPlayer'.static.IGPlus_TI_CarryTicks(R - float(A.Tick), bHeld && (bHoldAfter || A.bHeld)) * TickLen);
+			+ class'bbPlayer'.static.IGPlus_TI_CarryTicks(R - float(A.Tick - Base), bHeld && (bHoldAfter || A.bHeld)) * TickLen);
 	}
 	bCompTick = false;
 }
@@ -379,7 +380,7 @@ function CompStartTick(float R, float TickLen, optional bool bPast, optional boo
 // after they get on and goes out over a few after they leave. The same here,
 // by the same rule (bbPlayer.IGPlus_TI_LiftWalk) over our snapshots, up to
 // tick position C: the newest moment that screen had of them.
-function NoteLift(float C, float TickLen, float DelayTicks, float Lead) {
+function NoteLift(float C, float TickLen, float DelayTicks, float Lead, int Base) {
 	local int Idx, Scans;
 	local UTPlusSnapshot Snap, Newer;
 	local float Hi, Now, Fade;
@@ -400,7 +401,7 @@ function NoteLift(float C, float TickLen, float DelayTicks, float Lead) {
 	for (Scans = 0; Scans < arraycount(Data); Scans++) {
 		Idx = (Idx - 1 + arraycount(Data)) % arraycount(Data);
 		Snap = Data[Idx];
-		if (Snap == None || Snap.ServerTimeStamp <= 0 || Snap.bNoMove || float(Snap.Tick) > C)
+		if (Snap == None || Snap.ServerTimeStamp <= 0 || Snap.bNoMove || float(Snap.Tick - Base) > C)
 			continue;
 		// A teleport after this snapshot: it was somewhere else.
 		if (Newer != None && class'bbPlayer'.static.IGPlus_TI_IsJump(class'bbPlayer'.static.IGPlus_TI_WireLoc(Snap.Loc),
@@ -411,7 +412,7 @@ function NoteLift(float C, float TickLen, float DelayTicks, float Lead) {
 		if (CompLift == None && Snap.bBasedOnMover)
 			CompLift = Mover(Snap.BaseMover);
 		Newer = Snap;
-		if (class'bbPlayer'.static.IGPlus_TI_LiftWalk(float(Snap.Tick), Hi, C, Fade,
+		if (class'bbPlayer'.static.IGPlus_TI_LiftWalk(float(Snap.Tick - Base), Hi, C, Fade,
 				CompLift != None && Snap.bBasedOnMover && Snap.BaseMover == CompLift, CompLiftShare) == false) {
 			bDone = true;
 			break;
@@ -430,7 +431,7 @@ function NoteLift(float C, float TickLen, float DelayTicks, float Lead) {
 	MD = BP.zzUTPure.FindMoverDummy(CompLift);
 	if (MD == None)
 		return;
-	Now = Level.TimeSeconds - (float(BP.zzUTPure.IGPlus_GlobalTick) - C) * TickLen;
+	Now = Level.TimeSeconds - (float(BP.zzUTPure.IGPlus_GlobalTick - Base) - C) * TickLen;
 	CompLiftRise = MD.GetHistoricalLocation(Now - (DelayTicks - Lead) * TickLen).Z - MD.GetHistoricalLocation(Now - DelayTicks * TickLen).Z;
 }
 

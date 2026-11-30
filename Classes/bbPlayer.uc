@@ -609,6 +609,7 @@ var float IGPlus_PendShotOriginGap;
 var int IGPlus_PendShotOriginFrom;
 var bool IGPlus_bPendPRTInterp, IGPlus_bPendPRTInterpPast, IGPlus_bPendPRTInterpHeld;
 var float IGPlus_PendPRTInterpR;
+var int IGPlus_PendPRTInterpBase;
 var int IGPlus_PendPRTInterpSpan;
 var bool IGPlus_bPendDrawnDiffers;
 var int IGPlus_StatFireShared;       // our shots that waited with another player's shot
@@ -1058,6 +1059,7 @@ var float IGPlus_TI_SeenAt;          // our time when it arrived
 var float IGPlus_TI_TickLen;         // our estimate of one server tick, in our seconds
 var int IGPlus_TI_TickLenSkips;      // tick numbers in a row that were not used for it
 var float IGPlus_TI_Clock;           // the server tick position now, smoothed
+var int IGPlus_TI_TickBase;          // the tick number our tick positions are counted from (IGPlus_TI_Rebase)
 // The same clock on a client whose own download comes late at times
 // (xxPlayerTickEvents): it is held behind the newest tick number, so the next
 // late update finds the other players still short of their newest spot.
@@ -1228,6 +1230,7 @@ var int IGPlus_TI_StFreezes;         // and times our download stopped for longe
 // Server: the last report was a tick position (IGPlus_PRTNoteInterp).
 var bool IGPlus_bPRTInterp, IGPlus_bPRTInterpPast, IGPlus_bPRTInterpHeld;
 var float IGPlus_PRTInterpR;
+var int IGPlus_PRTInterpBase;        // counted from this tick number
 var int IGPlus_PRTInterpSpan;        // and the two updates the target was drawn between (IGPlus_TI_Span)
 // Server: how far behind their newest update the shooter's screen drew the
 // player they aimed at, from the same report. New projectiles of theirs are
@@ -1235,6 +1238,8 @@ var int IGPlus_PRTInterpSpan;        // and the two updates the target was drawn
 var float IGPlus_PRTInterpDelayMs;
 const IGPLUS_TI_EXTRA = 1.0;         // ticks of delay on top of the gap between a player's updates
 const IGPLUS_TI_MIN_DELAY = 2.0;
+const IGPLUS_TI_REL_MAX = 61440;     // ticks past IGPlus_TI_TickBase at which the base moves up
+const IGPLUS_TI_REL_KEEP = 4096;     // and how far past it the count then starts again
 // Precise Rewind Time: a report's age is sent 0.1 s high, so it can also say
 // "before the update" (IGPlus_PRTDrawnLag).
 const IGPLUS_PRT_AGE_BIAS = 0.1;
@@ -4750,7 +4755,9 @@ function IGPlus_PRTNoteInterp(int Data, WeaponSettingsRepl WS) {
 	local int G;
 	local float TickLen, MaxLag;
 
-	G = zzUTPure.IGPlus_GlobalTick;
+	// Counted from a tick number 4096 to 6143 ticks back (IGPlus_TI_BaseShift).
+	IGPlus_PRTInterpBase = zzUTPure.IGPlus_GlobalTick - (zzUTPure.IGPlus_GlobalTick & 0x7FF) - IGPLUS_TI_REL_KEEP;
+	G = zzUTPure.IGPlus_GlobalTick - IGPlus_PRTInterpBase;
 	TickLen = FMax(AverageServerDeltaTime, 0.001);
 	IGPlus_bPRTInterp = true;
 	IGPlus_bPRTInterpPast = (Data & (1 << 24)) != 0;
@@ -7952,6 +7959,7 @@ function bool IGPlus_QueueShot(Weapon W, rotator View, vector Loc) {
 	IGPlus_bPendPRTInterpPast = IGPlus_bPRTInterpPast;
 	IGPlus_bPendPRTInterpHeld = IGPlus_bPRTInterpHeld;
 	IGPlus_PendPRTInterpR = IGPlus_PRTInterpR;
+	IGPlus_PendPRTInterpBase = IGPlus_PRTInterpBase;
 	IGPlus_PendPRTInterpSpan = IGPlus_PRTInterpSpan;
 	IGPlus_PendVerdict = IGPlus_ClientHitVerdict;
 	IGPlus_bPendDrawnDiffers = IGPlus_bShotDrawnDiffers;
@@ -7972,7 +7980,7 @@ function bool IGPlus_QueueShot(Weapon W, rotator View, vector Loc) {
 function IGPlus_RunPendingShot() {
 	local Weapon W;
 	local float NoteTS, SeenTime, ViewTime, LagMs;
-	local int NoteTick, Verdict, EyeByte, InterpSpan, OriginFrom;
+	local int NoteTick, Verdict, EyeByte, InterpSpan, InterpBase, OriginFrom;
 	local string Reason;
 	local bool bDrawnDiffers, bInterp, bInterpPast, bInterpHeld;
 	local float InterpR, OriginGap;
@@ -8011,6 +8019,7 @@ function IGPlus_RunPendingShot() {
 	bInterpPast = IGPlus_bPRTInterpPast;
 	bInterpHeld = IGPlus_bPRTInterpHeld;
 	InterpR = IGPlus_PRTInterpR;
+	InterpBase = IGPlus_PRTInterpBase;
 	InterpSpan = IGPlus_PRTInterpSpan;
 	Verdict = IGPlus_ClientHitVerdict;
 	bDrawnDiffers = IGPlus_bShotDrawnDiffers;
@@ -8028,6 +8037,7 @@ function IGPlus_RunPendingShot() {
 	IGPlus_bPRTInterpPast = IGPlus_bPendPRTInterpPast;
 	IGPlus_bPRTInterpHeld = IGPlus_bPendPRTInterpHeld;
 	IGPlus_PRTInterpR = IGPlus_PendPRTInterpR;
+	IGPlus_PRTInterpBase = IGPlus_PendPRTInterpBase;
 	IGPlus_PRTInterpSpan = IGPlus_PendPRTInterpSpan;
 	IGPlus_ClientHitVerdict = IGPlus_PendVerdict;
 	IGPlus_bShotDrawnDiffers = IGPlus_bPendDrawnDiffers;
@@ -8061,6 +8071,7 @@ function IGPlus_RunPendingShot() {
 	IGPlus_bPRTInterpPast = bInterpPast;
 	IGPlus_bPRTInterpHeld = bInterpHeld;
 	IGPlus_PRTInterpR = InterpR;
+	IGPlus_PRTInterpBase = InterpBase;
 	IGPlus_PRTInterpSpan = InterpSpan;
 	IGPlus_ClientHitVerdict = Verdict;
 	IGPlus_bShotDrawnDiffers = bDrawnDiffers;
@@ -8915,9 +8926,9 @@ function IGPlus_ClientShotTraceDebug(Actor Other, Actor Drawn, bool bRule, vecto
 	// Tick Interpolation: the tick position that player was drawn at, whether
 	// that was past their newest update, that update's tick, and their delay.
 	if (IGPlus_EnableTickInterp)
-		S = S@"shownR="$Best.IGPlus_ShownR@"past="$Best.IGPlus_bShownPast@"held="$Best.IGPlus_bShownHeld@"duck="$Best.IGPlus_ShownDuck
-			@"ticks="$(int(Best.IGPlus_ShownR) - (Best.IGPlus_ShownSpan & 3))$"-"$(int(Best.IGPlus_ShownR) + 1 + ((Best.IGPlus_ShownSpan >> 2) & 3))
-			@"newTick="$Best.IGPlus_TI_Tick[(Best.IGPlus_TI_Head - 1) & 15]@"delay="$IGPlus_Fmt1(Best.IGPlus_TI_Delay)
+		S = S@"shownR="$IGPlus_TI_Str(Best.IGPlus_ShownR, IGPlus_TI_TickBase)@"past="$Best.IGPlus_bShownPast@"held="$Best.IGPlus_bShownHeld@"duck="$Best.IGPlus_ShownDuck
+			@"ticks="$(IGPlus_TI_TickBase + int(Best.IGPlus_ShownR) - (Best.IGPlus_ShownSpan & 3))$"-"$(IGPlus_TI_TickBase + int(Best.IGPlus_ShownR) + 1 + ((Best.IGPlus_ShownSpan >> 2) & 3))
+			@"newTick="$(IGPlus_TI_TickBase + Best.IGPlus_TI_Tick[(Best.IGPlus_TI_Head - 1) & 15])@"delay="$IGPlus_Fmt1(Best.IGPlus_TI_Delay)
 			@"tickMs="$IGPlus_Fmt1(1000.0 * IGPlus_TI_TickLen);
 	ClientDebugMessage("Own trace:"@S);
 }
@@ -9526,7 +9537,7 @@ function IGPlus_HitCompare(Actor Other, bool bHead, vector Start, vector Dir, ve
 			// Tick Interpolation: the tick position we read from the report,
 			// and the ticks of the two snapshots we stood that player between.
 			if (D != None && IGPlus_bPRTInterp)
-				S = S@"srvR="$IGPlus_PRTInterpR@"srvPast="$IGPlus_bPRTInterpPast@"srvHeld="$IGPlus_bPRTInterpHeld@"srvDelayMs="$IGPlus_Fmt1(IGPlus_PRTInterpDelayMs)@"srvTicks="$D.CompTickA$"-"$D.CompTickB;
+				S = S@"srvR="$IGPlus_TI_Str(IGPlus_PRTInterpR, IGPlus_PRTInterpBase)@"srvPast="$IGPlus_bPRTInterpPast@"srvHeld="$IGPlus_bPRTInterpHeld@"srvDelayMs="$IGPlus_Fmt1(IGPlus_PRTInterpDelayMs)@"srvTicks="$D.CompTickA$"-"$D.CompTickB;
 		}
 	}
 	WB = IGPlus_GetWeaponImplementationBase();
@@ -15371,6 +15382,7 @@ function xxPlayerTickEvents(float DeltaTime)
 		if (IGPlus_EnableTickInterp) {
 			if (IGPlus_TI_TickLen <= 0.0)
 				IGPlus_TI_TickLen = 0.01;
+			IGPlus_TI_Rebase();
 			if (IGPlus_TI_ServerTick != IGPlus_TI_SeenTick) {
 				// (A tick number that came over IGPLUS_TI_RECV_LATE ticks early or
 				// late says how our line is, not how long a tick is. Counted, one
@@ -15391,7 +15403,7 @@ function xxPlayerTickEvents(float DeltaTime)
 				IGPlus_TI_SeenTick = IGPlus_TI_ServerTick;
 				IGPlus_TI_SeenAt = CurrentTime;
 			}
-			TITarget = float(IGPlus_TI_SeenTick) + (CurrentTime - IGPlus_TI_SeenAt) / IGPlus_TI_TickLen;
+			TITarget = float(IGPlus_TI_SeenTick - IGPlus_TI_TickBase) + (CurrentTime - IGPlus_TI_SeenAt) / IGPlus_TI_TickLen;
 			IGPlus_TI_Clock += DeltaTime / IGPlus_TI_TickLen;
 			TIGap = TITarget - IGPlus_TI_Clock;
 			if (Abs(TIGap) > IGPLUS_TI_RECV_FREEZE) {
@@ -16536,6 +16548,44 @@ simulated event Tick(float DeltaTime) {
 	IGPlus_PB_Mesh = Mesh;
 }
 
+// A tick position is a float, and a float has 24 bits: counted from the map's
+// start it holds an eighth of a tick after four hours. So both sides count
+// from a tick number near the present. How far a count that is Rel ticks past
+// its base has to move: 0, or a whole number of 2048 ticks. The low 11 bits of
+// a tick number, all a shot's report carries (IGPlus_TI_Pack), stay the same.
+static function int IGPlus_TI_BaseShift(int Rel) {
+	if (Rel >= 0 && Rel < IGPLUS_TI_REL_MAX)
+		return 0;
+	return Rel - (Rel & 0x7FF) - IGPLUS_TI_REL_KEEP;
+}
+// Client, our own pawn: move the base, and every tick number kept with it.
+simulated function IGPlus_TI_Rebase() {
+	local int Shift, i;
+	local bbPlayer P;
+
+	Shift = IGPlus_TI_BaseShift(IGPlus_TI_ServerTick - IGPlus_TI_TickBase);
+	if (Shift == 0 || GetLocalPlayer() != self)
+		return;
+	IGPlus_TI_TickBase += Shift;
+	IGPlus_TI_Clock -= float(Shift);
+	if (IGPlus_PRTShotR > 0.0)
+		IGPlus_PRTShotR -= float(Shift);
+	foreach AllActors(class'bbPlayer', P) {
+		for (i = 0; i < arraycount(P.IGPlus_TI_Tick); i++)
+			P.IGPlus_TI_Tick[i] -= Shift;
+		P.IGPlus_TI_DrawnR -= float(Shift);
+		P.IGPlus_ShownR -= float(Shift);
+	}
+}
+// A tick position as the whole number it stands for, for a log line.
+static function string IGPlus_TI_Str(float R, int Base) {
+	local int T;
+
+	T = int(R);
+	if (float(T) > R)
+		T--;
+	return (Base + T)$Mid(string(R - float(T)), 1);
+}
 // Client, on another player's pawn (Tick Interpolation): the tick number of
 // an update whose low 8 bits are B. NowTick is the server's newest tick
 // number as our own pawn got it.
@@ -17769,7 +17819,7 @@ simulated function IGPlus_TI_After(float DeltaTime) {
 		IGPlus_TI_Num = 0;
 	if (IGPlus_TI_bHasByte == false || IGPlus_NetTick != IGPlus_TI_LastByte) {
 		// A move of theirs ran in a new tick: an update.
-		Full = IGPlus_TI_FullTick(IGPlus_NetTick, LP.IGPlus_TI_ServerTick);
+		Full = IGPlus_TI_FullTick(IGPlus_NetTick, LP.IGPlus_TI_ServerTick - LP.IGPlus_TI_TickBase);
 		if (IGPlus_TI_Num > 0) {
 			Prev = IGPlus_TI_Tick[(IGPlus_TI_Head - 1) & 15];
 			Delta = Full - Prev;
