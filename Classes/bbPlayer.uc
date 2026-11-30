@@ -16498,6 +16498,11 @@ simulated event Tick(float DeltaTime) {
 	if (IGPlus_SDIsServerDemoProxy())
 		IGPlus_SDPlaybackTick(DeltaTime);
 
+	// The record's link to this body arrives once. If it came before the body
+	// did, it is empty for good, and every loop over the player list skips us.
+	if (Role == ROLE_SimulatedProxy && PlayerReplicationInfo != none && PlayerReplicationInfo.Owner != self)
+		PlayerReplicationInfo.SetOwner(self);
+
 	super.Tick(DeltaTime);
 
 	// The engine has run this frame's animation. Start the tween the server started.
