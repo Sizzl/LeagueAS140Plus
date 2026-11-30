@@ -512,6 +512,7 @@ var float IGPlus_TlocHideArrivingUntil; // our local disc was used: hide the ser
 var float IGPlus_TlocLastPressTS;       // last translocator fire/alt press (move timeline)
 var float IGPlus_TlocPredictTS;         // when a predicted translocation used the disc up
 var bool IGPlus_DidTranslocate;
+var bool IGPlus_bTlocPassing; // server: not blocking players after a translocate, until clear of them
 var bool IGPlus_NotifiedTranslocate;
 // Server: [DET-TLOC] log lines (deterministic translocator disagreements).
 var float IGPlus_DetTlocLogWindowTS;
@@ -6150,6 +6151,69 @@ function IGPlus_BeforeTranslocate() {
 	IGPlus_DetTlocPrePhys = Physics;
 	IGPlus_DetTlocPreClientVZ = IGPlus_DetPrevClientVel.Z;
 	IGPlus_DetTlocPreClientPhys = IGPlus_DetPrevClientPhys;
+}
+
+// Server: after a translocate that passed through bodies only the server had
+// at the landing spot (ST_Translocator.Translocate), block players again once
+// no living body overlaps ours. Dying ends it: the body's collision is the
+// game's then.
+function IGPlus_TlocPassCheck() {
+	IGPlus_bTlocPassing = false;
+	if (Health <= 0 || bBlockPlayers)
+		return;
+	if (IGPlus_TlocOverlapping(Location) != None) {
+		IGPlus_bTlocPassing = true;
+		return;
+	}
+	SetCollision(bCollideActors, bBlockActors, true);
+}
+
+// Server: after a translocate that landed in a body only the server had there
+// (ST_Translocator.Translocate), stand beside that body instead, as a missed
+// telefrag looks: straight out from it, else one of seven other ways round it.
+// Where none fits we keep passing through until clear (IGPlus_TlocPassCheck).
+function IGPlus_TlocStepAside() {
+	local Pawn O;
+	local vector Dir, Spot, Start;
+	local rotator R;
+	local int i, k;
+
+	Start = Location;
+	for (k = 0; k < 4; k++) {
+		O = IGPlus_TlocOverlapping(Location);
+		if (O == None)
+			break;
+		Dir = (Location - O.Location) * vect(1,1,0);
+		if (VSize(Dir) < 1.0)
+			Dir = (TlocPrevLocation - O.Location) * vect(1,1,0);
+		R = rotator(Dir);
+		R.Pitch = 0;
+		for (i = 0; i < 8; i++) {
+			// straight out, then 45, 90 and 135 degrees to either side, then the far side
+			Spot = O.Location + vector(R + rot(0,8192,0) * ((i + 1) / 2) * (1 - 2 * (i & 1))) * (CollisionRadius + O.CollisionRadius + 1.0);
+			Spot.Z = Location.Z;
+			if (FastTrace(Spot, Location) && IGPlus_TlocOverlapping(Spot) == None && SetLocation(Spot)
+				&& IGPlus_TlocOverlapping(Location) != O)
+				break;
+		}
+		if (i == 8)
+			break;
+	}
+	if (VSize(Location - Start) > 0.0)
+		IGPlus_DetTlocLog("stepped-aside", "by="$int(VSize(Location - Start))@"blocked="$int(IGPlus_TlocOverlapping(Location) != None));
+	IGPlus_TlocPassCheck();
+}
+
+// A living body other than ours overlapping ours if we stood at L.
+function Pawn IGPlus_TlocOverlapping(vector L) {
+	local Pawn O;
+
+	for (O = Level.PawnList; O != None; O = O.NextPawn)
+		if (O != self && O.Health > 0 && O.bCollideActors
+			&& class'ST_Translocator'.static.IGPlus_CylindersOverlap(L, CollisionRadius, CollisionHeight,
+				O.Location, O.CollisionRadius, O.CollisionHeight))
+			return O;
+	return None;
 }
 
 function IGPlus_AfterTranslocate() {
@@ -13695,6 +13759,8 @@ function bool IGPlus_HasArmor() {
 
 event ServerTick(float DeltaTime) {
 	AverageServerDeltaTime = (AverageServerDeltaTime*99 + DeltaTime) * 0.01;
+	if (IGPlus_bTlocPassing)
+		IGPlus_TlocPassCheck();
 	if (IGPlus_DbgBaseHeld != "" && Level.TimeSeconds != IGPlus_DbgBaseHeldTS)
 		IGPlus_DebugBaseFlush();
 	IGPlus_ABTick(DeltaTime);
