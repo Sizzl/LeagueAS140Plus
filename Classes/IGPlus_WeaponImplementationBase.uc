@@ -263,7 +263,7 @@ function EnhancedHurtRadius(
 		damageScale = 1 - FMax(0, (dist - Victim.CollisionRadius) / DamageRadius);
 		Victim.TakeDamage(
 			damageScale * DamageAmount,
-			Instigator, 
+			Source.Instigator, 
 			Victim.Location - 0.5 * (Victim.CollisionHeight + Victim.CollisionRadius) * dir,
 			(damageScale * Momentum * dir),
 			DamageName
