@@ -12047,6 +12047,10 @@ function xxReplicateMove(
 	} else if (IGPlus_PRTSeenAt > 0 && IGPlus_PRTShownTick != 0) {
 		if (bDetLocalShot)
 			NewMove.IGPlus_PRTData = IGPlus_PRTPack(IGPlus_PRTShownTick, IGPlus_PRTShownAge + IGPlus_PRTShotLead - IGPlus_PRTDrawnLag());
+		else if (Settings != None && Settings.bEnableLocationOffsetFix == false)
+			// The others where the last frame drew them, as for a shot (IGPlus_PRTPicturePlace):
+			// a flying deterministic disc and a translocate are tested against this picture.
+			NewMove.IGPlus_PRTData = IGPlus_PRTPack(IGPlus_PRTShownTick, IGPlus_PRTShownAge + IGPlus_PRTShownLead);
 		else
 			NewMove.IGPlus_PRTData = IGPlus_PRTPack(IGPlus_PRTShownTick, IGPlus_PRTShownAge - IGPlus_PRTDrawnLag());
 	}
