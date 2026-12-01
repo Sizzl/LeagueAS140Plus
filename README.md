@@ -707,6 +707,7 @@ If `False`, your FOV immediately changes to the desired FOV without a smooth tra
 **Type: bool**  
 **Default: False**  
 
+Only for UT 469a and 469b clients, whose own smoothing of other players is broken. On 469c and later it changes nothing and the settings menu doesn't show it.  
 If `True`, enables client-side location offset correction to reduce visual jitter/offset artifacts.  
 If `False`, disables that correction.  
 On a server with Tick Interpolation it changes nothing. The settings menu grays it out there.

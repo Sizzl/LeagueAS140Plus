@@ -948,8 +948,11 @@ function Created() {
 	Cmb_FlipAnimationFix = CreateComboBox(FlipAnimationFixText, FlipAnimationFixHelp, false, 150);
 	Cmb_FlipAnimationFix.AddItem(FlipAnimationFixOff);
 	Cmb_FlipAnimationFix.AddItem(FlipAnimationFixFinishFlip);
-	Chk_LocationOffsetFix = CreateCheckbox(LocationOffsetFixText, LocationOffsetFixHelp);
-	Lbl_LocationOffsetFixNote = CreateLabel("", LocationOffsetFixNoteHelp);
+	// Only 469a and 469b clients use it (bbPlayer.IGPlus_LOFActive).
+	if (class'bbPlayer'.static.IGPlus_LOFAvailable(GetPlayerOwner())) {
+		Chk_LocationOffsetFix = CreateCheckbox(LocationOffsetFixText, LocationOffsetFixHelp);
+		Lbl_LocationOffsetFixNote = CreateLabel("", LocationOffsetFixNoteHelp);
+	}
 
 	CreateSeparator(NetStatsText);
 	Chk_EnableNetStats = CreateCheckbox(EnableNetStatsText, EnableNetStatsHelp);
@@ -1143,7 +1146,8 @@ function Load() {
 		Cmb_FlipAnimationFix.SetSelectedIndex(0);
 	else
 		Cmb_FlipAnimationFix.SetSelectedIndex(1);
-	Chk_LocationOffsetFix.bChecked = Settings.bEnableLocationOffsetFix;
+	if (Chk_LocationOffsetFix != None)
+		Chk_LocationOffsetFix.bChecked = Settings.bEnableLocationOffsetFix;
 
 	Chk_EnableNetStats.bChecked = Settings.bEnableNetStats;
 	Chk_NetStatUnconfirmedTime.bChecked = Settings.bNetStatsUnconfirmedTime;
@@ -1276,7 +1280,8 @@ function LoadForcedSettings() {
 	LockIfForced(Chk_LogClientMessages, "bLogClientMessages", P);
 	LockIfForced(Chk_DemoShowClientMessages, "bDemoShowClientMessages", P);
 	LockIfForced(Chk_DebugMovement, "bDebugMovement", P);
-	LockIfForced(Chk_LocationOffsetFix, "bEnableLocationOffsetFix", P, true);
+	if (Chk_LocationOffsetFix != None)
+		LockIfForced(Chk_LocationOffsetFix, "bEnableLocationOffsetFix", P, true);
 	LockIfForced(Chk_EnableNetStats, "bEnableNetStats", P);
 	LockIfForced(Chk_NetStatUnconfirmedTime, "bNetStatsUnconfirmedTime", P);
 	LockIfForced(Chk_NetStatsLocationError, "bNetStatsLocationError", P);
@@ -1322,6 +1327,8 @@ function LoadOtherPlayersDrawing() {
 	local bbPlayer P;
 	local bool bOwnWay;
 
+	if (Chk_LocationOffsetFix == None)
+		return;
 	P = bbPlayer(GetPlayerOwner());
 	bOwnWay = P != None && P.Level.NetMode == NM_Client
 		&& P.IGPlus_EnableTickInterp;
@@ -1391,7 +1398,8 @@ function Save() {
 	Settings.bDebugMovement = Chk_DebugMovement.bChecked;
 	Settings.DebugDataDisplay = Cmb_DebugDataDisplay.GetSelectedIndex();
 	Settings.FlipAnimationFix = Settings.IntToFlipAnimationFix(Cmb_FlipAnimationFix.GetSelectedIndex());
-	Settings.bEnableLocationOffsetFix = Chk_LocationOffsetFix.bChecked;
+	if (Chk_LocationOffsetFix != None)
+		Settings.bEnableLocationOffsetFix = Chk_LocationOffsetFix.bChecked;
 
 	Settings.bEnableNetStats = Chk_EnableNetStats.bChecked;
 	Settings.bNetStatsUnconfirmedTime = Chk_NetStatUnconfirmedTime.bChecked;

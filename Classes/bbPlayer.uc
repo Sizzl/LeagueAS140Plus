@@ -8795,7 +8795,7 @@ function float IGPlus_PRTDrawnLag() {
 	local vector D, V;
 	local float Speed2;
 
-	if (Settings == None || Settings.bEnableLocationOffsetFix == false || IGPlus_EnableTickInterp)
+	if (IGPlus_LOFActive() == false || IGPlus_EnableTickInterp)
 		return 0.0;
 	P = IGPlus_TI_AimTarget(true);
 	if (P == None || P.IGPlus_ShownFrame != IGPlus_FrameCount - 1)
@@ -8849,7 +8849,7 @@ function bool IGPlus_PRTTraceUsable() {
 // Our own trace stands the others where the server will (IGPlus_PRTRulePlace).
 // That needs the record of each player's updates, which Location Offset Fix keeps.
 function bool IGPlus_PRTRuleUsable() {
-	return IGPlus_PRTTraceUsable() && Settings.bEnableLocationOffsetFix && IGPlus_EnableTickInterp == false;
+	return IGPlus_PRTTraceUsable() && IGPlus_LOFActive() && IGPlus_EnableTickInterp == false;
 }
 // With Location Offset Fix off there is no such record: the engine blends
 // each update into the pawn's spot (AActor::PostNetReceive moves a simulated
@@ -8861,7 +8861,7 @@ function bool IGPlus_PRTRuleUsable() {
 // Tick Interpolation uses it too: there the picture is a spot the server can
 // stand the player at exactly, from the tick position the shot reports.
 function bool IGPlus_PRTPictureUsable() {
-	return IGPlus_PRTTraceUsable() && (Settings.bEnableLocationOffsetFix == false || IGPlus_EnableTickInterp);
+	return IGPlus_PRTTraceUsable() && (IGPlus_LOFActive() == false || IGPlus_EnableTickInterp);
 }
 
 function IGPlus_PRTRuleAll(bool bPlace, optional bool bPicture) {
@@ -8964,7 +8964,7 @@ function IGPlus_ClientShotTraceDebug(Actor Other, Actor Drawn, bool bRule, vecto
 		S = "rule=picture hit="$(Pawn(Other) != None);
 	else if (bRule)
 		S = "rule="$(Pawn(Other) != None)@"drawn="$(Pawn(Drawn) != None);
-	else if (Settings != None && Settings.bEnableLocationOffsetFix == false)
+	else if (IGPlus_LOFActive() == false)
 		S = "rule=off(LocationOffsetFix off) drawn="$(Pawn(Other) != None);
 	else
 		S = "rule=off drawn="$(Pawn(Other) != None);
@@ -12047,7 +12047,7 @@ function xxReplicateMove(
 	} else if (IGPlus_PRTSeenAt > 0 && IGPlus_PRTShownTick != 0) {
 		if (bDetLocalShot)
 			NewMove.IGPlus_PRTData = IGPlus_PRTPack(IGPlus_PRTShownTick, IGPlus_PRTShownAge + IGPlus_PRTShotLead - IGPlus_PRTDrawnLag());
-		else if (Settings != None && Settings.bEnableLocationOffsetFix == false)
+		else if (IGPlus_LOFActive() == false)
 			// The others where the last frame drew them, as for a shot (IGPlus_PRTPicturePlace):
 			// a flying deterministic disc and a translocate are tested against this picture.
 			NewMove.IGPlus_PRTData = IGPlus_PRTPack(IGPlus_PRTShownTick, IGPlus_PRTShownAge + IGPlus_PRTShownLead);
@@ -16609,7 +16609,7 @@ simulated event Tick(float DeltaTime) {
 	if (IGPlus_TI_Use()) {
 		if (IGPlus_LocationOffsetFix_Moved)
 			IGPlus_TI_After(DeltaTime);
-	} else if (Settings.bEnableLocationOffsetFix || IGPlus_LocationOffsetFix_Moved) {
+	} else if (IGPlus_LOFActive() || IGPlus_LocationOffsetFix_Moved) {
 		IGPlus_LocationOffsetFix_After(DeltaTime);
 	}
 	// With Tick Interpolation on a player's client IGPlus_TI_AnimAfter has done this.
@@ -18184,12 +18184,34 @@ function IGPlus_LocationOffsetFix_TickBefore() {
 			P.IGPlus_AnimRestore();
 			if (P.IGPlus_TI_Use())
 				P.IGPlus_LocationOffsetFix_Before();
-			else if (Settings.bEnableLocationOffsetFix)
+			else if (IGPlus_LOFActive())
 				P.IGPlus_LocationOffsetFix_Before();
 			else if (P.IGPlus_LocationOffsetFix_ShouldRunMoverOnly())
 				P.IGPlus_LocationOffsetFix_Before();
 		}
 	}
+}
+
+// Location Offset Fix works around the smoothing of other players in UT
+// v433 to 469b, which undoes each successful smoothing step
+// (AActor::PostNetReceive). 469c and later smooth correctly, and there it
+// only draws the others later than the server has them, so the setting is
+// ignored there and the menu hides it.
+simulated function bool IGPlus_LOFActive() {
+	return Settings != None && Settings.bEnableLocationOffsetFix && IGPlus_LOFAvailable(self);
+}
+
+static function bool IGPlus_LOFAvailable(Actor A) {
+	return IGPlus_LOFForEngine(int(A.Level.EngineVersion), A.GetPropertyText("bNetViewingOwner") != "");
+}
+
+// Which 469: Actor.bNetViewingOwner came with 469c (GetPropertyText gives
+// nothing for a property the engine lacks). EngineRevision can't tell: it
+// is missing in 469a, and GetPropertyText returns strings empty.
+static function bool IGPlus_LOFForEngine(int Version, bool bIs469cOrLater) {
+	if (Version != 469)
+		return Version < 469;
+	return bIs469cOrLater == false;
 }
 
 simulated function bool IGPlus_LocationOffsetFix_ShouldRunMoverOnly() {

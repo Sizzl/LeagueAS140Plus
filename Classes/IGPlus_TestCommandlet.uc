@@ -237,6 +237,14 @@ function TestTranslocatorFireMerging() {
 		"Translocator_unchanged_primary_hold_can_merge");
 }
 
+// Location Offset Fix only for clients whose own smoothing of other players is broken.
+function TestLocationOffsetFixVersions() {
+	LogTestResult(class'bbPlayer'.static.IGPlus_LOFForEngine(436, false), "LocationOffsetFix_available_for_436");
+	LogTestResult(class'bbPlayer'.static.IGPlus_LOFForEngine(469, false), "LocationOffsetFix_available_for_469a_and_469b");
+	LogTestResult(!class'bbPlayer'.static.IGPlus_LOFForEngine(469, true), "LocationOffsetFix_hidden_for_469c_and_later");
+	LogTestResult(!class'bbPlayer'.static.IGPlus_LOFForEngine(470, true), "LocationOffsetFix_hidden_after_469");
+}
+
 // Two standing players (radius 17, half height 39): a telefrag needs their
 // bodies to overlap, as the engine tests it.
 function TestTelefragOverlap() {
@@ -1240,6 +1248,7 @@ event int main(string Params) {
 	TestDetEffectiveAnimTime();
 	TestTranslocatorFireMerging();
 	TestTelefragOverlap();
+	TestLocationOffsetFixVersions();
 	TestShockBallTouchFraction();
 	TestDetNextShot();
 	TestGlideGap();
