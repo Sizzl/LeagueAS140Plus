@@ -17049,11 +17049,12 @@ function IGPlus_TI_LogStats(bool bWrite) {
 // frame and the engine moves the model no further, so even the landing blend
 // stays a lump for as long as the hold lasts (a lagging player).
 //
-// IGPlus_FlipFix_Flipped estimates how much of the pose on screen is a
-// turned-over one. It only changes in frames the
-// model is drawn in, as far as a script can tell (IGPlus_FlipFix_Seen): a model
-// that left the screen in the middle of a flip keeps that pose in the engine
-// until it is drawn again. When a blend would be drawn from such a pose:
+// IGPlus_FlipFix_Flipped estimates how much of the pose the engine keeps is a
+// turned-over one. A flip sets it whether the model looks drawn to us or not.
+// It goes down only in frames the model is drawn in, as far as a script can
+// tell (IGPlus_FlipFix_Seen): a model that left the screen in the middle of a
+// flip keeps that pose in the engine until it is drawn again. When a blend
+// would be drawn from such a pose:
 //   FAF_FinishFlip (and FAF_Instant from older settings files): when the flip
 //     was what the model showed, it plays on to its end, also when the game's
 //     blend is over before it. It plays just fast enough to end with that
@@ -17210,8 +17211,9 @@ simulated function IGPlus_FlipFix_Pose(float Rate) {
 			IGPlus_FlipFix_FlipTime = Level.TimeSeconds;
 		}
 		if (bHidden == false && Seq == 'Flip' && Frame > IGPLUS_FLIPFIX_FLIP_FROM && Frame < FlipEnd - 0.01) {
-			if (IGPlus_FlipFix_Flipped < 1.0 && IGPlus_FlipFix_Seen())
-				IGPlus_FlipFix_Flipped = 1.0;
+			// Seen or not: the game can draw a model our estimate calls out of
+			// sight (IGPlus_FlipFix_Seen), and then it keeps this pose.
+			IGPlus_FlipFix_Flipped = 1.0;
 		} else if (IGPlus_FlipFix_Flipped > 0.0 && IGPlus_FlipFix_Seen()) {
 			IGPlus_FlipFix_Flipped = 0.0;
 		}
@@ -17635,6 +17637,9 @@ simulated function int IGPlus_FlipFix_Setting() {
 		F = bbPlayer(LP).Settings.FlipAnimationFix;
 	else if (bbCHSpectator(LP) != None && bbCHSpectator(LP).Settings != None)
 		F = bbCHSpectator(LP).Settings.FlipAnimationFix;
+	// Demo playback: the viewer is the game's demo spectator, which has no settings of ours.
+	else if (bbPlayer(LP) == None && bbCHSpectator(LP) == None && Settings != None)
+		F = Settings.FlipAnimationFix;
 	if (F == 0)
 		return 0;
 	return 2;
@@ -17669,6 +17674,7 @@ simulated function IGPlus_FlipFix_Note(name Seq, float Left, string What, bool b
 simulated function bool IGPlus_FlipFix_Seen() {
 	local PlayerPawn LP;
 	local vector Cam, To, Up;
+	local rotator View;
 
 	LP = GetLocalPlayer();
 	if (LP == None)
@@ -17678,16 +17684,22 @@ simulated function bool IGPlus_FlipFix_Seen() {
 	// The eye of whoever we look through. Read here and not asked of
 	// PlayerCalcView: that one also sets what the camera correction applied
 	// this frame, which a shot reads.
+	View = LP.ViewRotation;
 	if (LP.ViewTarget != None) {
 		Cam = LP.ViewTarget.Location;
-		if (Pawn(LP.ViewTarget) != None)
+		if (Pawn(LP.ViewTarget) != None) {
 			Cam.Z += Pawn(LP.ViewTarget).EyeHeight;
+			// Through another player's eyes (spectating, a demo) the camera has
+			// their view. Ours does not follow it in demo playback on 469a and 469b.
+			if (LP.bBehindView == false)
+				View = Pawn(LP.ViewTarget).ViewRotation;
+		}
 	} else {
 		Cam = LP.Location;
 		Cam.Z += LP.EyeHeight;
 	}
 	To = Location - Cam;
-	if (VSize(To) > 1.0 && (Normal(To) dot vector(LP.ViewRotation)) < Cos(LP.FOVAngle * 0.5 * Pi / 180.0))
+	if (VSize(To) > 1.0 && (Normal(To) dot vector(View)) < Cos(LP.FOVAngle * 0.5 * Pi / 180.0))
 		return false;
 	Up = vect(0,0,0.8) * CollisionHeight;
 	return FastTrace(Location, Cam) || FastTrace(Location + Up, Cam) || FastTrace(Location - Up, Cam);
