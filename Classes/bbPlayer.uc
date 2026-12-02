@@ -1236,11 +1236,15 @@ var int IGPlus_TI_StFrames, IGPlus_TI_StPast, IGPlus_TI_StStopped, IGPlus_TI_StH
 var int IGPlus_TI_StUpdates, IGPlus_TI_StResets, IGPlus_TI_StBack1, IGPlus_TI_StBack3;
 var float IGPlus_TI_StDelaySum, IGPlus_TI_StDelayMax, IGPlus_TI_StGapMax, IGPlus_TI_StBackMax;
 var float IGPlus_TI_StDevMax;        // the furthest an update's move time was off the even pace, in seconds
+var int IGPlus_TI_StRunOn;           // frames drawn in a run on (IGPlus_TI_Over)
+var float IGPlus_TI_StRunOnMax;      // the longest run on, in game seconds
+var float IGPlus_TI_StRunOffMax;     // the furthest a run on was off when the updates returned, in units
 var vector IGPlus_TI_StPrevLoc, IGPlus_TI_StPrevStep;
 var float IGPlus_TI_StPrevTime, IGPlus_TI_StPrevDt;
 var bool IGPlus_TI_StHavePrev;
 // On our own pawn: clock jumps since the last line, and when the next line is due.
 var int IGPlus_TI_StClockSnaps;
+var int IGPlus_TI_StLateOnce;        // late moments that started no hold (IGPLUS_TI_RECV_AGAIN)
 // enableDebugData: projectiles this client drew from the gun because the
 // server sent them flown ahead (IGPlus_Glide), and of those, flak chunks it
 // got only as a replay (IGPlus_SkippedPath). One line every 30 seconds.
@@ -15691,6 +15695,8 @@ function xxPlayerTickEvents(float DeltaTime)
 					&& (CurrentTime - IGPlus_TI_RecvLateAt > 1.0 || CurrentTime < IGPlus_TI_RecvLateAt)) {
 					bTIAgain = IGPlus_TI_RecvLateAt > 0.0 && CurrentTime > IGPlus_TI_RecvLateAt && CurrentTime - IGPlus_TI_RecvLateAt < IGPLUS_TI_RECV_AGAIN;
 					IGPlus_TI_RecvLateAt = CurrentTime;
+					if (bTIAgain == false && bDrawDebugData)
+						IGPlus_TI_StLateOnce++;
 				} else {
 					bTIAgain = false;
 				}
@@ -17170,6 +17176,9 @@ simulated function IGPlus_TI_Stat() {
 		IGPlus_TI_StStopped++;
 	if (IGPlus_TI_bDrawnHeld)
 		IGPlus_TI_StHeld++;
+	if (IGPlus_TI_Over > 0.0 && IGPlus_TI_bStopped == false)
+		IGPlus_TI_StRunOn++;
+	IGPlus_TI_StRunOnMax = FMax(IGPlus_TI_StRunOnMax, IGPlus_TI_Over);
 	IGPlus_TI_StDelaySum += IGPlus_TI_Delay;
 	IGPlus_TI_StDevMax = FMax(IGPlus_TI_StDevMax, Abs(IGPlus_TI_Dev));
 	IGPlus_TI_StDelayMax = FMax(IGPlus_TI_StDelayMax, IGPlus_TI_Delay);
@@ -17228,13 +17237,16 @@ function IGPlus_TI_LogStats(bool bWrite) {
 				@"past="$IGPlus_Fmt1(100.0 * float(P.IGPlus_TI_StPast) / F)$"%"
 				@"stopped="$IGPlus_Fmt1(100.0 * float(P.IGPlus_TI_StStopped) / F)$"%"
 				@"held="$IGPlus_Fmt1(100.0 * float(P.IGPlus_TI_StHeld) / F)$"%"
+				@"runOn="$IGPlus_Fmt1(100.0 * float(P.IGPlus_TI_StRunOn) / F)$"%"
+				@"runOnMsMax="$int(1000.0 * P.IGPlus_TI_StRunOnMax / Level.TimeDilation)
+				@"runOffMax="$IGPlus_Fmt1(P.IGPlus_TI_StRunOffMax)
 				@"delayMsAvg="$IGPlus_Fmt1(Ms * P.IGPlus_TI_StDelaySum / F)
 				@"delayMsMax="$IGPlus_Fmt1(Ms * P.IGPlus_TI_StDelayMax)
 				@"gapTicksMax="$IGPlus_Fmt1(P.IGPlus_TI_StGapMax)
 				@"back1="$P.IGPlus_TI_StBack1@"back3="$P.IGPlus_TI_StBack3
 				@"backMax="$IGPlus_Fmt1(P.IGPlus_TI_StBackMax)
 				@"paceMsMax="$IGPlus_Fmt1(1000.0 * P.IGPlus_TI_StDevMax)
-				@"resets="$P.IGPlus_TI_StResets@"clockSnaps="$IGPlus_TI_StClockSnaps
+				@"resets="$P.IGPlus_TI_StResets@"clockSnaps="$IGPlus_TI_StClockSnaps@"lateOnce="$IGPlus_TI_StLateOnce
 				@"recvMsAvg="$IGPlus_Fmt1(Ms * IGPlus_TI_StRecvSum / FMax(1.0, float(IGPlus_TI_StRecvFrames)))
 				@"recvMsMax="$IGPlus_Fmt1(Ms * IGPlus_TI_StRecvMax)
 				@"freezes="$IGPlus_TI_StFreezes
@@ -17253,8 +17265,12 @@ function IGPlus_TI_LogStats(bool bWrite) {
 		P.IGPlus_TI_StGapMax = 0.0;
 		P.IGPlus_TI_StBackMax = 0.0;
 		P.IGPlus_TI_StDevMax = 0.0;
+		P.IGPlus_TI_StRunOn = 0;
+		P.IGPlus_TI_StRunOnMax = 0.0;
+		P.IGPlus_TI_StRunOffMax = 0.0;
 	}
 	IGPlus_TI_StClockSnaps = 0;
+	IGPlus_TI_StLateOnce = 0;
 	IGPlus_TI_StRecvFrames = 0;
 	IGPlus_TI_StRecvSum = 0.0;
 	IGPlus_TI_StRecvMax = 0.0;
@@ -18273,6 +18289,8 @@ simulated function IGPlus_TI_After(float DeltaTime) {
 				IGPlus_TI_bRunOn = false;
 				// (From where the run on would have had them this frame.)
 				IGPlus_TI_RunOff = IGPlus_TI_RunLoc + IGPlus_TI_RunVel * DeltaTime - TISpot;
+				if (LP.bDrawDebugData)
+					IGPlus_TI_StRunOffMax = FMax(IGPlus_TI_StRunOffMax, VSize(IGPlus_TI_RunOff));
 			}
 			if (IGPlus_TI_RunOff != vect(0,0,0)) {
 				if (VSize(IGPlus_TI_RunOff) > 100.0 || VSize(IGPlus_TI_RunOff) < 0.5) {
