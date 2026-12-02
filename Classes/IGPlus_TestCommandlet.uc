@@ -566,8 +566,22 @@ function TestTickInterp() {
 		"TickInterp_no_held_mark_without_the_past_mark");
 	LogTestResult(class'bbPlayer'.static.IGPlus_TI_CarryTicks(1.25, false) == 1.25,
 		"TickInterp_carried_on_past_the_newest_update");
-	LogTestResult(class'bbPlayer'.static.IGPlus_TI_CarryTicks(7.0, false) == 2.0,
-		"TickInterp_carry_stops_after_two_ticks");
+	LogTestResult(class'bbPlayer'.static.IGPlus_TI_CarryTicks(7.0, false) == 7.0
+		&& class'bbPlayer'.static.IGPlus_TI_CarryTicks(30.0, false) == 24.0,
+		"TickInterp_carry_stops_after_24_ticks");
+	// Carried on: by the velocity, falling in the air, never for over 0.2 s.
+	LogTestResult(VSize(class'bbPlayer'.static.IGPlus_TI_CarryMove(vect(400,0,0), 0.1, false, -950.0) - vect(40,0,0)) < 0.001
+		&& Abs(class'bbPlayer'.static.IGPlus_TI_CarryMove(vect(400,0,100), 0.1, true, -950.0).Z - 5.25) < 0.001
+		&& VSize(class'bbPlayer'.static.IGPlus_TI_CarryMove(vect(400,0,0), 0.5, false, -950.0) - vect(80,0,0)) < 0.001,
+		"TickInterp_carried_on_by_velocity_and_gravity");
+	// Past the newest update the report counts the ticks since it, up to 15.
+	P = class'bbPlayer'.static.IGPlus_TI_Pack(500.75, true, false, 2.5, 24 | 32);
+	LogTestResult(class'bbPlayer'.static.IGPlus_TI_SpanFirst(500, 9, true) == 491
+		&& class'bbPlayer'.static.IGPlus_TI_SpanFirst(500, 9, false) == 499
+		&& class'bbPlayer'.static.IGPlus_TI_UnpackSpan(P) == (24 | 32)
+		&& class'bbPlayer'.static.IGPlus_TI_SpanFirst(500, class'bbPlayer'.static.IGPlus_TI_UnpackSpan(P), true) == 476
+		&& Abs(class'bbPlayer'.static.IGPlus_TI_Unpack(P, 501) - 500.75) < 0.005,
+		"TickInterp_report_counts_ticks_past_the_newest_update");
 	LogTestResult(class'bbPlayer'.static.IGPlus_TI_CarryTicks(1.25, true) == 0.0,
 		"TickInterp_a_held_player_is_not_carried_on");
 	// A lift's travel over the drawing delay (IGPlus_TI_LiftTravel). An even

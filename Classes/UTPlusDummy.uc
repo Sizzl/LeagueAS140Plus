@@ -98,6 +98,8 @@ function FillData(UTPlusSnapshot D) {
 	D.ServerTimeStamp = Level.TimeSeconds;
 	D.bHeld = bbPlayer(Actual) != None && bbPlayer(Actual).IGPlus_ABHeld;
 	D.bNoMove = false;
+	D.bAir = Actual.Physics == PHYS_Falling;
+	D.GravZ = Actual.Region.Zone.ZoneGravity.Z;
 	if (bbPlayer(Actual) != None && bbPlayer(Actual).zzUTPure != None)
 		D.Tick = bbPlayer(Actual).zzUTPure.IGPlus_GlobalTick;
 
@@ -297,7 +299,8 @@ function CompStartSeen(float SeenTime, float ViewTime) {
 // position R (a tick number and a part of the way to the next snapshot). The
 // client draws between the two updates around R, and the updates it got are
 // our snapshots of the ticks a move ran in. Past the newest snapshot the
-// client carries the player on for at most 2 ticks, and so do we. bPast: the
+// client carries the player on for at most IGPLUS_TI_MAX_CARRY ticks, and so
+// do we. bPast: the
 // client had no update after R when it drew, so a snapshot we took later is
 // left out. bHeld: the client drew them standing still there, because we had
 // told it that we hold them (Adaptive Buffering). That is only taken when a
@@ -307,7 +310,8 @@ function CompStartSeen(float SeenTime, float ViewTime) {
 // (Span >> 2) & 3 ticks after the tick that follows. A snapshot of ours
 // between those two never reached that client (two updates in one of its
 // frames, or a lost packet), so it is left out here too. 0: the snapshot of
-// R's tick and the next one.
+// R's tick and the next one. With bPast it counts the ticks from the client's
+// newest update to R's tick (bbPlayer.IGPlus_TI_SpanFirst).
 // DelayTicks: the delay that screen drew players with, in ticks. LeadTicks:
 // how far ahead of them it had the lifts (bbPlayer.IGPlus_TI_Lead).
 // Base: the tick number R is counted from (bbPlayer.IGPlus_TI_BaseShift).
@@ -322,7 +326,18 @@ function CompStartTick(float R, float TickLen, optional bool bPast, optional boo
 
 	NoteLift(R + DelayTicks, TickLen, DelayTicks, LeadTicks, Base);
 
-	TickA = Base + int(R) - (Span & 3);
+	TickA = Base + class'bbPlayer'.static.IGPlus_TI_SpanFirst(int(R), Span, bPast);
+	// The report is about one player and every player is stood by it. A
+	// player whose moves kept running after that update was not drawn past
+	// their newest one: they stand between their own two snapshots around R.
+	// Not when the shooter's own download was late (32, bbPlayer's
+	// IGPLUS_TI_SPAN_ALL): then everyone was carried.
+	if (bPast && (Span & 32) == 0 && MovedIn(TickA + 1, Base + int(R))) {
+		bPast = false;
+		bHeld = false;
+		Span = 0;
+		TickA = Base + int(R);
+	}
 	TickB = Base + int(R) + 1 + ((Span >> 2) & 3);
 
 	Idx = DataIndex;
@@ -372,6 +387,25 @@ function CompStartTick(float R, float TickLen, optional bool bPast, optional boo
 			+ class'bbPlayer'.static.IGPlus_TI_CarryTicks(R - float(A.Tick - Base), bHeld && (bHoldAfter || A.bHeld)) * TickLen);
 	}
 	bCompTick = false;
+}
+
+// Did a move of theirs run in a tick from Lo to Hi?
+function bool MovedIn(int Lo, int Hi) {
+	local int Idx, Scans;
+	local UTPlusSnapshot Snap;
+
+	Idx = DataIndex;
+	for (Scans = 0; Scans < arraycount(Data); Scans++) {
+		Idx = (Idx - 1 + arraycount(Data)) % arraycount(Data);
+		Snap = Data[Idx];
+		if (Snap == None || Snap.ServerTimeStamp <= 0 || Snap.bNoMove)
+			continue;
+		if (Snap.Tick < Lo)
+			return false;
+		if (Snap.Tick <= Hi)
+			return true;
+	}
+	return false;
 }
 
 // Tick Interpolation: a client draws a player on a moving lift with the
@@ -524,11 +558,14 @@ function CompSwap(UTPlusSnapshot SnapA, UTPlusSnapshot SnapB, float Alpha, float
 		// snapshot (bbPlayer.IGPlus_ApplyWarpFix): so do we.
 		XpolTime = FClamp(TargetTimeStamp - SnapA.ServerTimeStamp, -0.2, 0.2);
 		BP = bbPlayer(Actual);
-		if (BP != None && BP.IGPlus_EnableWarpFix && TargetTimeStamp - SnapA.ServerTimeStamp > BP.IGPlus_WarpFixDelay)
+		if (bCompTick == false && BP != None && BP.IGPlus_EnableWarpFix && TargetTimeStamp - SnapA.ServerTimeStamp > BP.IGPlus_WarpFixDelay)
 			XpolTime = 0;
 		CompGap = TargetTimeStamp - SnapA.ServerTimeStamp;
 		CompCarry = XpolTime;
-		TargetLoc = LocA + SnapA.Vel * XpolTime;
+		if (bCompTick)
+			TargetLoc = class'bbPlayer'.static.IGPlus_TI_CarrySpot(self, LocA, SnapA.Vel, XpolTime, SnapA.bAir, SnapA.GravZ, Actual.default.CollisionHeight);
+		else
+			TargetLoc = LocA + SnapA.Vel * XpolTime;
 		TargetVel = SnapA.Vel;
 	} else if (SnapB != None) {
 		// Interpolation between SnapA and SnapB

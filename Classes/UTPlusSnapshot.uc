@@ -22,6 +22,9 @@ var bool bHeld;
 // and whether it was taken with no move having run (the start of a hold).
 var int Tick;
 var bool bNoMove;
+// In the air (falling) in this snapshot, and the gravity of the zone they were in.
+var bool bAir;
+var float GravZ;
 
 var name  AnimSequence;
 var float AnimFrame;
