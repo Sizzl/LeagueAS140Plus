@@ -1082,6 +1082,7 @@ var float IGPlus_TI_RecvMinPrev;     // and in the stretch before
 var float IGPlus_TI_RecvTop;         // the most in this stretch
 var float IGPlus_TI_RecvTopPrev;     // and in the stretch before
 var float IGPlus_TI_RecvAt;          // when this stretch began
+var float IGPlus_TI_RecvLateAt;      // when a tick number last came that late with no hold on (IGPLUS_TI_RECV_AGAIN)
 var float IGPlus_TI_RecvAnim;        // the most of the last two stretches, followed evenly: the other players' animation is shown that much later too
 var float IGPlus_PRTShotR;           // the tick position this frame's shot reports (its target's)
 var bool IGPlus_bPRTShotPast;        // and whether the target was drawn past its newest update
@@ -1119,6 +1120,13 @@ var int IGPlus_ShownSpan;            // and in the last frame that was drawn
 var bool IGPlus_TI_bDrawnHeld;       // drawn past its newest update while the server holds it still: not carried on
 var bool IGPlus_bShownHeld;
 var bool IGPlus_TI_bStopped;         // the body stands still this frame: held, or the carry has run out
+var float IGPlus_TI_Over;            // seconds the body has run on past the end of the carry (IGPLUS_TI_RUN_ON_SEC)
+var float IGPlus_TI_MuAsk;           // the move time the tick clock asks for this frame (IGPlus_TI_Pace)
+var int IGPlus_TI_OverTick;          // the tick of the update a run on began from
+var vector IGPlus_TI_RunLoc;         // where the run on has the body
+var vector IGPlus_TI_RunVel;         // and its velocity
+var vector IGPlus_TI_RunOff;         // after a run on: how far it was off, taken out over the next frames
+var bool IGPlus_TI_bRunOn;           // a run on is under way
 // The crouch that came with each update, and the one that goes with the tick
 // position drawn: the older update's, as the server takes the older snapshot's.
 var byte IGPlus_TI_Duck[16];
@@ -1265,6 +1273,7 @@ const IGPLUS_TI_PROJ_LEAD = 3.0;     // and a shock ball or a disc
 const IGPLUS_TI_MAX_DELAY = 10.0;
 const IGPLUS_TI_MAX_CARRY = 24.0;    // ticks a player is carried on past their newest update
 const IGPLUS_TI_CARRY_SEC = 0.2;     // and never for longer than this: the limit of the server's rewind (UTPlusDummy.CompSwap)
+const IGPLUS_TI_RUN_ON_SEC = 0.4;    // seconds a player runs on past that carry on our screen only, then they stop
 const IGPLUS_TI_SPAN_ALL = 32;       // in a shot's Span: our own download was late (IGPlus_TI_SpanFirst)
 const IGPLUS_TI_MT_UNIT = 0.0005;    // seconds in one step of IGPlus_NetMoveT
 const IGPLUS_TI_MT_WRAP = 0.128;     // seconds until IGPlus_NetMoveT comes round again
@@ -1283,7 +1292,8 @@ const IGPLUS_TI_RECV_LATE = 2.0;     // ticks early or late over which a tick nu
 const IGPLUS_TI_RECV_FAR = 60.0;     // ticks off at which it is set at once, with no hold
 const IGPLUS_TI_RECV_MAX = 8.0;      // ticks it is held behind the newest tick number at most
 const IGPLUS_TI_RECV_GIVE = 0.03;    // how much faster than real time it runs while it gives a hold back
-const IGPLUS_TI_RECV_TIME = 10.0;    // seconds in a stretch: a hold stays for as long as one of the last two needed it
+const IGPLUS_TI_RECV_TIME = 4.0;     // seconds in a stretch: a hold stays for as long as one of the last two needed it
+const IGPLUS_TI_RECV_AGAIN = 10.0;   // seconds: a hold starts only when a tick number comes that late twice within this
 const IGPLUS_TI_RECV_LEAVE = 3.0;    // ticks: after a stretch that never had more than this in hand the hold is over
 const IGPLUS_TI_RECV_FREEZE = 13.0;  // ticks off (IGPLUS_TI_RECV_MAX plus IGPLUS_TI_RECV_SNAP) at which it is a freeze of our download: set at once, no hold
 var bool IGPlus_PressedJumpSave;
@@ -15569,6 +15579,7 @@ function xxPlayerTickEvents(float DeltaTime)
 {
 	local float TITarget, TIGap, TIMove;
 	local float CurrentTime;
+	local bool bTIAgain;
 
 	CurrentTime = Level.TimeSeconds;
 	NetStatsElem.FrameTime = DeltaTime / Level.TimeDilation;
@@ -15668,7 +15679,22 @@ function xxPlayerTickEvents(float DeltaTime)
 				IGPlus_TI_bRecv = false;
 				IGPlus_TI_Recv = 0.0;
 			} else {
-				if (IGPlus_TI_bRecv == false && Abs(TIGap) > IGPLUS_TI_RECV_SNAP) {
+				// One late moment alone starts no hold: the players are carried on
+				// through it (IGPlus_TI_Sample) and the clock follows as it does
+				// with no hold. Held, every player would be drawn up to
+				// IGPLUS_TI_RECV_MAX ticks later for the next stretches, for one
+				// hiccup of our line or of the server. A second late moment within
+				// IGPLUS_TI_RECV_AGAIN seconds is a line that keeps doing it.
+				// (The late tick number and the catching up after it are one
+				// moment: within a second of each other.)
+				if (IGPlus_TI_bRecv == false && Abs(TIGap) > IGPLUS_TI_RECV_SNAP
+					&& (CurrentTime - IGPlus_TI_RecvLateAt > 1.0 || CurrentTime < IGPlus_TI_RecvLateAt)) {
+					bTIAgain = IGPlus_TI_RecvLateAt > 0.0 && CurrentTime > IGPlus_TI_RecvLateAt && CurrentTime - IGPlus_TI_RecvLateAt < IGPLUS_TI_RECV_AGAIN;
+					IGPlus_TI_RecvLateAt = CurrentTime;
+				} else {
+					bTIAgain = false;
+				}
+				if (bTIAgain) {
 					IGPlus_TI_bRecv = true;
 					IGPlus_TI_RecvMin = 0.0;
 					IGPlus_TI_RecvMinPrev = 0.0;
@@ -16887,6 +16913,20 @@ simulated function float IGPlus_TI_Pace(float R, float TickLen, float DeltaTime)
 	// The move time that goes with R: the newest update's, moved by the ticks
 	// between, less what that update is off the even pace.
 	Mu = IGPlus_TI_MT[B] + (R - float(IGPlus_TI_Tick[B])) * TickLen - IGPlus_TI_Dev;
+	IGPlus_TI_MuAsk = Mu;
+	// The first update after a run on (IGPlus_TI_Over): the body was drawn
+	// the carry and the run on past the update it began from, and goes on
+	// from that moment.
+	if (IGPlus_TI_Over > 0.0 && IGPlus_TI_bMu && IGPlus_TI_Tick[B] != IGPlus_TI_OverTick) {
+		for (i = IGPlus_TI_Num - 1; i >= 0; i--) {
+			A = (IGPlus_TI_Head - IGPlus_TI_Num + i) & 15;
+			if (IGPlus_TI_Tick[A] == IGPlus_TI_OverTick) {
+				IGPlus_TI_Mu = FMin(Mu, IGPlus_TI_MT[A] + FMin(IGPlus_TI_Mu - IGPlus_TI_MT[A], IGPLUS_TI_CARRY_SEC) + IGPlus_TI_Over);
+				break;
+			}
+		}
+		IGPlus_TI_Over = 0.0;
+	}
 	// (Only when it is behind. Ahead of the asked moment it falls back, however
 	// far: the tick clock is set back at once when our own download comes
 	// late, and the player is not to step back for that.)
@@ -16912,14 +16952,16 @@ simulated function float IGPlus_TI_Pace(float R, float TickLen, float DeltaTime)
 			Err = FMin(Err * DeltaTime / IGPLUS_TI_MU_TIME, Slew);
 		}
 		// Close to the newest update: run slower, so a late one is met with a
-		// slightly slower body and not with one that stops.
-		if (IGPlus_TI_MT[B] - IGPlus_TI_Mu < IGPLUS_TI_MU_RESERVE * TickLen)
+		// slightly slower body. Past it the body is carried on at its own
+		// pace: slower there, it is only further behind when the updates return.
+		if (IGPlus_TI_Mu < IGPlus_TI_MT[B] && IGPlus_TI_MT[B] - IGPlus_TI_Mu < IGPLUS_TI_MU_RESERVE * TickLen)
 			Err = FMin(Err, -IGPLUS_TI_MU_SLEW_FAR * DeltaTime);
 		IGPlus_TI_Mu += Err;
-		// No further past the newest update than the carry reaches: the spot
-		// drawn is the same, and the way back to the asked moment is short.
-		IGPlus_TI_Mu = FMin(IGPlus_TI_Mu, IGPlus_TI_MT[B] + IGPLUS_TI_MU_LEAD * TickLen);
 	}
+	// No further past the newest update than the carry reaches: that is as
+	// far as the server stands a player for a shot, and the way back to the
+	// asked moment is short. (Past it the body runs on by IGPlus_TI_Over.)
+	IGPlus_TI_Mu = FMin(IGPlus_TI_Mu, IGPlus_TI_MT[B] + IGPLUS_TI_MU_LEAD * TickLen);
 	Mu = IGPlus_TI_Mu;
 	if (Mu >= IGPlus_TI_MT[B])
 		return float(IGPlus_TI_Tick[B]) + (Mu - IGPlus_TI_MT[B]) / TickLen;
@@ -16955,7 +16997,8 @@ simulated function vector IGPlus_TI_SamplePaced(float TickLen) {
 
 // Where the player was at tick position R: between the two updates around
 // it. Past the newest one they are carried on by its velocity for at most
-// IGPLUS_TI_MAX_CARRY ticks (the next update is on its way), then they stop.
+// IGPLUS_TI_MAX_CARRY ticks (the next update is on its way). Past that they
+// run on from there on our screen (IGPlus_TI_After, IGPlus_TI_Over), then stop.
 // bHeld: the server holds them still, so they are not carried on at all.
 // The server stands them the same way for a shot (UTPlusDummy.CompStartTick).
 simulated function vector IGPlus_TI_Sample(float R, float TickLen, optional bool bHeld) {
@@ -18060,7 +18103,7 @@ simulated function IGPlus_TI_After(float DeltaTime) {
 	local bbPlayer LP;
 	local vector TISpot;
 	local int Full, Prev, Delta, i;
-	local float Target, TickLen, Newest, MoveT;
+	local float Target, TickLen, Newest, MoveT, OverWas, RunCos;
 
 	if (IGPlus_LocationOffsetFix_Moved == false)
 		return;
@@ -18147,23 +18190,102 @@ simulated function IGPlus_TI_After(float DeltaTime) {
 	// Adaptive Buffering holds this player still on the server and says so
 	// (their queue ran empty). They stand still here too, with no carrying on.
 	IGPlus_TI_bDrawnHeld = IGPlus_TI_bDrawnPast && IGPlus_WarpFixData.bHold;
-	IGPlus_TI_bStopped = IGPlus_TI_bDrawnPast
-		&& (IGPlus_TI_bDrawnHeld || IGPlus_TI_DrawnR - Newest >= IGPLUS_TI_MAX_CARRY
-			|| (IGPlus_TI_DrawnR - Newest) * TickLen >= IGPLUS_TI_CARRY_SEC);
+	// The carry the server also does for a shot has run out. The body runs on
+	// from there on our screen alone, as the game draws a player with no Tick
+	// Interpolation: a freeze in mid-air looks worse than a guess. A shot in
+	// that time is still tested where the carry ended.
+	OverWas = IGPlus_TI_Over;
+	// (Once begun it lasts until their next update: our own tick clock may
+	// be set back meanwhile, and the body is not to go back to the carry.)
+	if (IGPlus_TI_bDrawnPast && IGPlus_TI_bDrawnHeld == false && (IGPlus_TI_DrawnR - Newest >= IGPLUS_TI_MAX_CARRY
+			|| (IGPlus_TI_DrawnR - Newest) * TickLen >= IGPLUS_TI_CARRY_SEC
+			|| (IGPlus_TI_Over > 0.0 && IGPlus_TI_Tick[(IGPlus_TI_Head - 1) & 15] == IGPlus_TI_OverTick)))
+	{
+		// At real time, and faster while it is behind the asked moment (the
+		// paced clock ran slow through the carry), as IGPlus_TI_Pace catches up.
+		if (IGPlus_TI_Over == 0.0) {
+			// The first frame of it: only the part of the frame past the end of the carry.
+			IGPlus_TI_OverTick = IGPlus_TI_Tick[(IGPlus_TI_Head - 1) & 15];
+			IGPlus_TI_Over = FClamp((IGPlus_TI_DrawnR - Newest) * TickLen - FMin(IGPLUS_TI_MAX_CARRY * TickLen, IGPLUS_TI_CARRY_SEC), 0.0001, DeltaTime);
+		} else {
+			IGPlus_TI_Over += DeltaTime;
+		}
+		IGPlus_TI_Over = FMin(IGPlus_TI_Over + IGPLUS_TI_MU_SLEW_FAR * DeltaTime,
+			FMax(IGPlus_TI_Over, IGPlus_TI_MuAsk - IGPlus_TI_MT[(IGPlus_TI_Head - 1) & 15] - FMin(IGPLUS_TI_MAX_CARRY * TickLen, IGPLUS_TI_CARRY_SEC)));
+		IGPlus_TI_Over = FMin(IGPlus_TI_Over, IGPLUS_TI_RUN_ON_SEC);
+	}
+	else
+		IGPlus_TI_Over = 0.0;
+	IGPlus_TI_bStopped = IGPlus_TI_bDrawnHeld || IGPlus_TI_Over >= IGPLUS_TI_RUN_ON_SEC;
 	IGPlus_TI_DrawnDuck = IGPlus_TI_DuckAt(IGPlus_TI_DrawnR);
 	IGPlus_TI_DrawnSpan = IGPlus_TI_SpanAt(IGPlus_TI_DrawnR);
 	// No tick number of the server as new as the drawn moment: our own
 	// download is late, and everyone on this screen is past their newest update.
 	if (IGPlus_TI_bDrawnPast && float(LP.IGPlus_TI_SeenTick - LP.IGPlus_TI_TickBase) <= IGPlus_TI_DrawnR)
 		IGPlus_TI_DrawnSpan = IGPlus_TI_DrawnSpan | IGPLUS_TI_SPAN_ALL;
+	// A new start (death, respawn, back in sight): nothing of a run on is left.
+	if (IGPlus_TI_Num <= 1) {
+		IGPlus_TI_Over = 0.0;
+		IGPlus_TI_bRunOn = false;
+		IGPlus_TI_RunOff = vect(0,0,0);
+	}
 	// With no update to draw from (hidden, or the first one after a respawn
 	// is still on its way) the pawn stays parked outside the map.
 	if (IGPlus_TI_Num > 0) {
 		TISpot = IGPlus_TI_SamplePaced(TickLen);
 		TISpot.Z += IGPlus_TI_LiftShift(LP, TickLen);
-		bCollideWorld = false;
-		SetLocation(TISpot);
-		bCollideWorld = true;
+		if (IGPlus_TI_Over > 0.0) {
+			// The run on: one step a frame from where the last one left the
+			// body, with the game's own collision, the way a player is moved
+			// on with no Tick Interpolation (IGPlus_LocationOffsetFix_After).
+			// So it slides along a wall, follows a ramp and falls off a ledge.
+			if (OverWas == 0.0) {
+				IGPlus_TI_RunLoc = TISpot;
+				IGPlus_TI_RunVel = IGPlus_TI_Vel[(IGPlus_TI_Head - 1) & 15];
+				if (IGPlus_TI_Air[(IGPlus_TI_Head - 1) & 15] != 0)
+					IGPlus_TI_RunVel.Z += IGPlus_TI_GravZ * FMin(IGPLUS_TI_MAX_CARRY * TickLen, IGPLUS_TI_CARRY_SEC);
+			}
+			bCollideWorld = false;
+			SetLocation(IGPlus_TI_RunLoc);
+			bCollideWorld = true;
+			TISpot = IGPlus_TI_RunVel;
+			if (IGPlus_LocationOffsetFix_OnGround && bCanFly == false && Region.Zone.bWaterZone == false) {
+				// On the ground: along the floor they stand on, up and down a ramp.
+				IGPlus_TI_RunVel.Z = 0.0;
+				TISpot.Z = 0.0;
+				RunCos = Normal(TISpot) dot IGPlus_LocationOffsetFix_GroundNormal;
+				TISpot.Z = (-RunCos / Sqrt(FMax(1.0 - RunCos * RunCos, 0.01))) * VSize(TISpot);
+			} else {
+				// In the air: falling, the speed of the middle of the step.
+				TISpot.Z += 0.5 * IGPlus_TI_GravZ * (IGPlus_TI_Over - OverWas);
+				IGPlus_TI_RunVel.Z += IGPlus_TI_GravZ * (IGPlus_TI_Over - OverWas);
+			}
+			MoveSmooth(TISpot * (IGPlus_TI_Over - OverWas));
+			IGPlus_TI_RunLoc = Location;
+			IGPlus_TI_bRunOn = true;
+			IGPlus_TI_RunOff = vect(0,0,0);
+		} else {
+			// The updates are back. The run on was a guess: what it was off by is
+			// taken out over a few frames and not in one, as with no Tick
+			// Interpolation (IGPlus_LocationOffsetFix_PredictionOffset). Over 100
+			// units it is taken at once, there too.
+			if (IGPlus_TI_bRunOn) {
+				IGPlus_TI_bRunOn = false;
+				// (From where the run on would have had them this frame.)
+				IGPlus_TI_RunOff = IGPlus_TI_RunLoc + IGPlus_TI_RunVel * DeltaTime - TISpot;
+			}
+			if (IGPlus_TI_RunOff != vect(0,0,0)) {
+				if (VSize(IGPlus_TI_RunOff) > 100.0 || VSize(IGPlus_TI_RunOff) < 0.5) {
+					IGPlus_TI_RunOff = vect(0,0,0);
+				} else {
+					TISpot += IGPlus_TI_RunOff;
+					IGPlus_TI_RunOff *= Exp(-25.0 * DeltaTime);
+				}
+			}
+			bCollideWorld = false;
+			SetLocation(TISpot);
+			bCollideWorld = true;
+		}
 		IGPlus_TI_GravZ = Region.Zone.ZoneGravity.Z;
 	} else if (VSize(Location - IGPlus_LocationOffsetFix_SafeLocation) > 1.0) {
 		// An update of the engine's own has moved the pawn back into the map.
