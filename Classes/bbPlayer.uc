@@ -585,6 +585,16 @@ const IGPLUS_HIT_NODATA_LINES = 200;
 // Server, the running move: the hole before it (0: none), its length, its
 // charge data, a new press of fire.
 var float IGPlus_MoveGap, IGPlus_MoveLen;
+// Server: the hole before the running move without the lost-move count's
+// 3 ms of slack. A shot's own move is one frame, often shorter than that.
+var float IGPlus_ShotGap;
+// The last hitscan shot again, in a call of its own (xxServerShotCopy): two
+// move calls in one frame can lose the second, and a shot frame sends two.
+// Client: waiting to go (TS 0: none). Server: for the next move to take.
+var float IGPlus_ShotCopyTS, IGPlus_ShotCopyFrameTS;
+var int IGPlus_ShotCopyView, IGPlus_ShotCopyData, IGPlus_ShotCopyPRT;
+var float IGPlus_LastMoveSendTS; // client: the frame of the last move call
+var int IGPlus_HitStatResent; // server: shots run from their copy
 var int IGPlus_MoveCharge;
 var bool IGPlus_bMovePress;
 // Server: the line of a shot without data that waits (IGPlus_QueueShot).
@@ -1494,7 +1504,8 @@ replication
 		xxServerCheater,
 		xxServerMove,
 		xxServerMoveDead,
-		xxServerDetRedoMore;
+		xxServerDetRedoMore,
+		xxServerShotCopy;
 
 	reliable if ( Role < ROLE_Authority )
 		xxServerWeaponCommand,
@@ -6328,7 +6339,7 @@ function IGPlus_DetLogSummary() {
 		@"switchMismatch="$IGPlus_StatSwitchMismatch@"clockHolds="$IGPlus_StatClockHolds
 		@"hitShots="$IGPlus_HitStatShots@"hitNoData="$IGPlus_HitStatNoData
 		@"hitNoDataGap="$IGPlus_HitStatNoDataGap@"hitNoDataNoGap="$IGPlus_HitStatNoDataNoGap
-		@"hitNoShot="$IGPlus_HitStatNoShot@"hitBoth="$IGPlus_HitStatBoth
+		@"hitNoShot="$IGPlus_HitStatNoShot@"hitResent="$IGPlus_HitStatResent@"hitBoth="$IGPlus_HitStatBoth
 		@"hitClientOnly="$IGPlus_HitStatClientOnly@"hitServerOnly="$IGPlus_HitStatServerOnly
 		@"hitHeadDiff="$IGPlus_HitStatHeadDiff
 		@"hitDrawnDiff="$IGPlus_HitStatDrawnDiff@"hitDrawnRight="$IGPlus_HitStatDrawnRight
@@ -6775,6 +6786,8 @@ function IGPlus_ApplyServerMove(IGPlus_ServerMove SM) {
 	local int RedoAction;
 	local int Redo2Action;
 	local float OldTS;
+	local bool bShotCopyDue;
+	local float CopyOldTS;
 
 	debugServerMoveCallsReceived += 1;
 
@@ -6799,6 +6812,9 @@ function IGPlus_ApplyServerMove(IGPlus_ServerMove SM) {
 	// A gap before this move: moves that never arrived, with any throw or
 	// translocate in them. Context for the [DET-TLOC] lines.
 	IGPlus_MoveGap = 0.0;
+	IGPlus_ShotGap = 0.0;
+	if (ServerTimeStamp > 0.0 && SM.TimeStamp - SM.MoveDeltaTime > CurrentTimeStamp + 0.0005)
+		IGPlus_ShotGap = SM.TimeStamp - SM.MoveDeltaTime - CurrentTimeStamp;
 	IGPlus_MoveLen = SM.MoveDeltaTime;
 	IGPlus_MoveCharge = SM.DetChargeData;
 	if (ServerTimeStamp > 0.0 && SM.TimeStamp - SM.MoveDeltaTime > CurrentTimeStamp + 0.003) {
@@ -6888,12 +6904,26 @@ function IGPlus_ApplyServerMove(IGPlus_ServerMove SM) {
 		}
 	}
 
+	// A hitscan shot whose own move never ran: from its copy, where the
+	// player stood when it was fired (before a later old move's movement).
+	bShotCopyDue = SM.ShotCopyTS > CurrentTimeStamp && SM.ShotCopyTS < SM.TimeStamp
+		&& SM.TimeStamp - SM.ShotCopyTS < 0.25 && bWasPaused == false && Level.Pauser == ""
+		&& IGPlus_SkipMovesUntilNextTick == false && Health > 0 && IsInState('Dying') == false;
+	if (bShotCopyDue) {
+		CopyOldTS = IGPlus_OldMoveTimeStamp(SM.TimeStamp, SM.OldMoveData1);
+		if (CopyOldTS <= CurrentTimeStamp || CopyOldTS >= SM.ShotCopyTS) {
+			IGPlus_RunShotCopy(SM);
+			bShotCopyDue = false;
+		}
+	}
 	if (bWasPaused == false && IGPlus_SkipMovesUntilNextTick == false) {
 		if (IGPlus_OldServerMove(SM.TimeStamp, SM.OldMoveData1, SM.OldMoveData2)) {
 			xxFakeCAP(CurrentTimeStamp);
 			LastCAPTime = Level.TimeSeconds;
 		}
 	}
+	if (bShotCopyDue)
+		IGPlus_RunShotCopy(SM);
 	// A resent action that came after the old move: now, the older one first.
 	if (Redo2Action != 0)
 		IGPlus_DetRunAction(Redo2Action, SM.DetRedo2TS, IGPlus_DetUnpackRedoView(SM.DetRedo2Data), SM.TimeStamp);
@@ -7788,6 +7818,8 @@ function IGPlus_ABIntercept(
 // Server: run the oldest queued move, as if it arrived now.
 function IGPlus_ABRunHead() {
 	local IGPlus_ServerMove SM;
+	local float CopyTS;
+	local int CopyView, CopyData, CopyPRT;
 
 	SM = IGPlus_ABHead;
 	if (SM == none)
@@ -7802,6 +7834,15 @@ function IGPlus_ABRunHead() {
 	IGPlus_DetRedoMoreData = SM.DetRedo2Data;
 	IGPlus_DetRedoMoreSpotTS = SM.DetRedoSpotTS;
 	IGPlus_DetRedoMoreSpot = SM.DetRedoSpot;
+	// A copy that came for a newer move waits for it.
+	CopyTS = IGPlus_ShotCopyTS;
+	CopyView = IGPlus_ShotCopyView;
+	CopyData = IGPlus_ShotCopyData;
+	CopyPRT = IGPlus_ShotCopyPRT;
+	IGPlus_ShotCopyTS = SM.ShotCopyTS;
+	IGPlus_ShotCopyView = SM.ShotCopyView;
+	IGPlus_ShotCopyData = SM.ShotCopyData;
+	IGPlus_ShotCopyPRT = SM.ShotCopyPRT;
 	xxServerMove(
 		SM.TimeStamp,
 		SM.RawDelta,
@@ -7821,6 +7862,12 @@ function IGPlus_ABRunHead() {
 		SM.PRTData);
 	IGPlus_ABPlaying = false;
 	IGPlus_DestroyServerMove(SM);
+	if (CopyTS > 0.0) {
+		IGPlus_ShotCopyTS = CopyTS;
+		IGPlus_ShotCopyView = CopyView;
+		IGPlus_ShotCopyData = CopyData;
+		IGPlus_ShotCopyPRT = CopyPRT;
+	}
 }
 
 // Server: this player's moves run on arrival again. What is still queued
@@ -8028,7 +8075,7 @@ function bool IGPlus_QueueShot(Weapon W, rotator View, vector Loc) {
 	IGPlus_PendShotOriginFrom = IGPlus_ShotOriginFrom;
 	// A shot without data: its line now, while its own move is the running one.
 	IGPlus_bPendNoData = IGPlus_ClientHitVerdict == 0 && IGPlus_ShotCarriesVerdict(W);
-	IGPlus_bPendNoDataGap = IGPlus_MoveGap > 0.0;
+	IGPlus_bPendNoDataGap = IGPlus_ShotGap > 0.0;
 	IGPlus_PendNoData = "";
 	if (IGPlus_bPendNoData && IGPlus_HitStatNoDataLines < IGPLUS_HIT_NODATA_LINES)
 		IGPlus_PendNoData = IGPlus_NoDataInfo(W);
@@ -8317,9 +8364,58 @@ function xxServerDetRedoMore(float OlderTS, int OlderData, optional float SpotTS
 	IGPlus_DetRedoMoreSpot.Z = SpotZ;
 }
 
+// Client to server, in a frame without a move call: the last hitscan shot
+// (SendSavedMove). Kept for the move that follows, like xxServerDetRedoMore.
+function xxServerShotCopy(float TS, int View, int Data, int PRT) {
+	IGPlus_ShotCopyTS = TS;
+	IGPlus_ShotCopyView = View;
+	IGPlus_ShotCopyData = Data;
+	IGPlus_ShotCopyPRT = PRT;
+}
+
+// Server: the shot from its copy, as its own move would have run it. The
+// fire clock keeps the next move's held button from firing it again.
+function IGPlus_RunShotCopy(IGPlus_ServerMove SM) {
+	local Weapon W;
+	local rotator View;
+	local int Verdict;
+
+	W = IGPlus_DetResolveBoundWeapon((SM.ShotCopyData >> 12) & 7, true);
+	if (ST_SuperShockRifle(W) == None && ST_SniperRifle(W) == None && SDOM_ShockRifle(W) == None)
+		return;
+	Verdict = SM.ShotCopyData & 0xF;
+	if (Verdict < IGPLUS_HIT_MISS || (Verdict & 3) == 3)
+		return;
+	View.Pitch = SM.ShotCopyView >>> 16;
+	View.Yaw = SM.ShotCopyView & 0xFFFF;
+	if ((SM.ShotCopyPRT & 0x8000) != 0)
+		IGPlus_PRTNote(SM.ShotCopyPRT);
+	IGPlus_ClientHitVerdict = Verdict & 11;
+	IGPlus_bShotDrawnDiffers = (Verdict & IGPLUS_HIT_DRAWNDIFF) != 0;
+	IGPlus_ShotEyeByte = (SM.ShotCopyData >> 4) & 0xFF;
+	IGPlus_ShotOriginGap = -1.0;
+	IGPlus_ShotOriginFrom = 0;
+	IGPlus_ShotLift = None;
+	IGPlus_bShotLead = false;
+	IGPlus_DetProcessStep(W, SM.ShotCopyTS, View, Location, true, false, false, false, true,
+		IGPlus_DetFireClockOK(), Verdict, false, false);
+	if (IGPlus_DetLastShotTS == SM.ShotCopyTS)
+		IGPlus_HitStatResent++;
+	IGPlus_ClientHitVerdict = 0;
+	IGPlus_bShotDrawnDiffers = false;
+	IGPlus_ShotEyeByte = 0;
+	IGPlus_ShotLift = None;
+	IGPlus_bShotLead = false;
+}
+
 // Server: the move that follows takes it along (through the Adaptive
 // Buffering queue too), and it is used up.
 function IGPlus_DetTakeRedoMore(IGPlus_ServerMove SM) {
+	SM.ShotCopyTS = IGPlus_ShotCopyTS;
+	SM.ShotCopyView = IGPlus_ShotCopyView;
+	SM.ShotCopyData = IGPlus_ShotCopyData;
+	SM.ShotCopyPRT = IGPlus_ShotCopyPRT;
+	IGPlus_ShotCopyTS = 0.0;
 	SM.DetRedo2TS = IGPlus_DetRedoMoreTS;
 	SM.DetRedo2Data = IGPlus_DetRedoMoreData;
 	SM.DetRedoSpotTS = IGPlus_DetRedoMoreSpotTS;
@@ -9395,8 +9491,8 @@ function string IGPlus_NoDataInfo(Weapon W) {
 		Due = ST_SuperShockRifle(W).NextDetFireTS;
 	else if (ST_SniperRifle(W) != None)
 		Due = ST_SniperRifle(W).NextDetFireTS;
-	S = "noData gap="$(IGPlus_MoveGap > 0.0)
-		@"gapMs="$IGPlus_Fmt1(1000.0 * IGPlus_MoveGap / Level.TimeDilation)
+	S = "noData gap="$(IGPlus_ShotGap > 0.0)
+		@"gapMs="$IGPlus_Fmt1(1000.0 * IGPlus_ShotGap / Level.TimeDilation)
 		@"moveMs="$IGPlus_Fmt1(1000.0 * IGPlus_MoveLen / Level.TimeDilation)
 		@"press="$IGPlus_bMovePress@"charge="$IGPlus_MoveCharge@"eye="$IGPlus_ShotEyeByte
 		@"step="$IGPlus_DetLastShotTS;
@@ -9488,9 +9584,9 @@ function IGPlus_HitCompare(Actor Other, bool bHead, vector Start, vector Dir, ve
 				IGPlus_NoteNoData(IGPlus_ShotNoData, IGPlus_bShotNoDataGap);
 		} else if (IGPlus_ShotCarriesVerdict(W)) {
 			if (IGPlus_HitStatNoDataLines < IGPLUS_HIT_NODATA_LINES)
-				IGPlus_NoteNoData(IGPlus_NoDataInfo(W), IGPlus_MoveGap > 0.0);
+				IGPlus_NoteNoData(IGPlus_NoDataInfo(W), IGPlus_ShotGap > 0.0);
 			else
-				IGPlus_NoteNoData("", IGPlus_MoveGap > 0.0);
+				IGPlus_NoteNoData("", IGPlus_ShotGap > 0.0);
 		}
 		return;
 	}
@@ -12086,8 +12182,11 @@ function xxReplicateMove(
 		bForcePacketSplit = true;
 
 	if (RealDelta < TimeBetweenNetUpdates - ClientUpdateTime
-		&& CanMergeMove(NewMove, OldAccel))
+		&& CanMergeMove(NewMove, OldAccel)) {
+		if (IGPlus_ShotCopyTS > 0.0 && IGPlus_LastMoveSendTS != Level.TimeSeconds)
+			IGPlus_SendShotCopy();
 		return;
+	}
 
 	bForcePacketSplit = false;
 	ClientUpdateTime = FClamp(RealDelta - TimeBetweenNetUpdates + ClientUpdateTime, -TimeBetweenNetUpdates, TimeBetweenNetUpdates);
@@ -12242,6 +12341,10 @@ function SendSavedMove(IGPlus_SavedMove Move, optional IGPlus_SavedMove OldMove)
 		&& WS.bEnablePingCompensation)
 		PRTData = Move.IGPlus_PRTData;
 
+	// A shot's copy that found no frame without a move call goes now, ahead.
+	if (IGPlus_ShotCopyTS > 0.0 && IGPlus_ShotCopyFrameTS != Level.TimeSeconds)
+		IGPlus_SendShotCopy();
+
 	xxServerMove(
 		Move.TimeStamp,
 		MoveDeltaTime,
@@ -12262,6 +12365,25 @@ function SendSavedMove(IGPlus_SavedMove Move, optional IGPlus_SavedMove OldMove)
 	);
 
 	debugServerMoveCallsSent += 1;
+	IGPlus_LastMoveSendTS = Level.TimeSeconds;
+	// A hitscan shot's move (the only ones with an eye height): its copy
+	// follows in a later frame (IGPlus_SendShotCopy).
+	if (Move.IGPlus_ShotEye != 0) {
+		IGPlus_ShotCopyTS = Move.TimeStamp;
+		IGPlus_ShotCopyFrameTS = Level.TimeSeconds;
+		IGPlus_ShotCopyView = ViewPacked;
+		IGPlus_ShotCopyData = (Move.DetChargeData & 0xF) | ((Move.IGPlus_ShotEye & 0xFF) << 4)
+			| ((Move.DetWeaponIndex & 7) << 12);
+		IGPlus_ShotCopyPRT = PRTData;
+	}
+}
+
+// Client: the last hitscan shot again, in a frame without a move call where
+// one comes soon enough. Two calls in one frame can lose the second.
+function IGPlus_SendShotCopy() {
+	if (Level.TimeSeconds - IGPlus_ShotCopyTS < 0.25)
+		xxServerShotCopy(IGPlus_ShotCopyTS, IGPlus_ShotCopyView, IGPlus_ShotCopyData, IGPlus_ShotCopyPRT);
+	IGPlus_ShotCopyTS = 0.0;
 }
 
 simulated function bool xxUsingDefaultWeapon()

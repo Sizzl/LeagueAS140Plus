@@ -31,6 +31,11 @@ var vector DetRedoSpot;
 var int PRTData;
 // The eye height the client traced this move's hitscan shot from (bbPlayer.IGPlus_EyePack). 0: none.
 var int ShotEye;
+// The last hitscan shot's copy, come just ahead of this move (bbPlayer.xxServerShotCopy). TS 0: none.
+var float ShotCopyTS;
+var int ShotCopyView;
+var int ShotCopyData;
+var int ShotCopyPRT;
 // Adaptive Buffering: a move waiting in the queue keeps the call as it came
 // (bbPlayer.IGPlus_ABIntercept). RawDelta is xxServerMove's MoveDeltaTime.
 var int RawDelta;
