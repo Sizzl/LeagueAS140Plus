@@ -254,3 +254,4 @@ exec function SwitchWeapon(byte F) { class'bbPlayer'.static.IGPlus_HUDWeaponComm
 exec function GetWeapon(class<Weapon> NewWeaponClass) { class'bbPlayer'.static.IGPlus_HUDWeaponCommand(Owner, 2, 0, NewWeaponClass); }
 exec function NextWeapon() { class'bbPlayer'.static.IGPlus_HUDWeaponCommand(Owner, 3, 0, none); }
 exec function PrevWeapon() { class'bbPlayer'.static.IGPlus_HUDWeaponCommand(Owner, 4, 0, none); }
+exec function SwitchToBestWeapon() { class'bbPlayer'.static.IGPlus_HUDWeaponCommand(Owner, 5, 0, none); }
