@@ -29,8 +29,13 @@ var bool bJump;
 var bool bDodg;
 var bool bFire;
 var bool bAFir;
-var bool bFFir;
-var bool bFAFr;
+var bool bForceFireTap;
+var bool bForceAltTap;
+var bool bDetReady;
+var bool bDetPredictedLocal;
+var bool bDetEightballInstant;
+var int DetWeaponIndex;
+var int DetChargeData;
 
 var int SerializedBits;
 
@@ -40,6 +45,10 @@ function Initialize() {
 }
 
 function CopyFrom(float Delta, bbPlayer P) {
+	local bool bForceFireTap;
+	local bool bForceAltTap;
+	local ST_UT_Eightball EB;
+
 	TimeStamp = Level.TimeSeconds;
 	self.Delta = Delta;
 	SavedLocation = P.Location;
@@ -64,10 +73,29 @@ function CopyFrom(float Delta, bbPlayer P) {
 	bDuck = P.bDuck != 0;
 	bJump = (P.aUp > 1.0) || P.IGPlus_PressedJumpSave;
 	bDodg = P.bPressedDodge;
-	bFire = (P.bFire != 0) || P.bJustFired;
-	bAFir = (P.bAltFire != 0) || P.bJustAltFired;
-	bFFir = P.bJustFired;
-	bFAFr = P.bJustAltFired;
+	EB = ST_UT_Eightball(P.Weapon);
+	if (EB != none && EB.IsDetActive()) {
+		bForceFireTap = false;
+		bForceAltTap = false;
+		if (P.bTraceInput && (P.bJustFired || P.bJustAltFired))
+			Log("[EB] [CLI-INPACK] TS="$TimeStamp$" Src=det-hold RawBlocked JustFire="$P.bJustFired$" JustAlt="$P.bJustAltFired);
+	} else {
+		bForceFireTap = P.bJustFired;
+		bForceAltTap = P.bJustAltFired;
+		if (P.bTraceInput && (bForceFireTap || bForceAltTap) && EB != none)
+			Log("[EB] [CLI-INPACK] TS="$TimeStamp$" Src=raw ForceFire="$bForceFireTap$" ForceAlt="$bForceAltTap);
+		}
+		bFire = (P.bFire != 0) || bForceFireTap;
+		bAFir = (P.bAltFire != 0) || bForceAltTap;
+		self.bForceFireTap = bForceFireTap;
+		self.bForceAltTap = bForceAltTap;
+		bDetReady = P.IGPlus_DetIsWeaponReady(P.Weapon);
+		DetWeaponIndex = P.IGPlus_GetDetWeaponIndex(P.Weapon);
+		bDetEightballInstant = bDetReady
+			&& P.IGPlus_IsDetWeaponIndexEightball(DetWeaponIndex)
+			&& P.IGPlus_IsEightballInstantMode(P.Weapon);
+		DetChargeData = P.IGPlus_GetDetChargeData();
+		bDetPredictedLocal = false;
 
 	P.bJustFired = false;
 	P.bJustAltFired = false;
@@ -92,8 +120,12 @@ function SerializeTo(IGPlus_DataBuffer B, out float DeltaError) {
 	B.AddBit(bDodg);
 	B.AddBit(bFire);
 	B.AddBit(bAFir);
-	B.AddBit(bFFir);
-	B.AddBit(bFAFr);
+	B.AddBit(bForceFireTap);
+	B.AddBit(bForceAltTap);
+	B.AddBit(bDetReady);
+	B.AddBit(bDetEightballInstant);
+	B.AddBits(3, DetWeaponIndex);
+	B.AddBits(4, DetChargeData);
 	Temp = SavedViewRotation.Pitch << 16 >> 16;
 	Temp = Clamp(Temp, -16384, 16383);
 	B.AddBits(15, Temp);
@@ -115,35 +147,20 @@ function DeserializeFrom(IGPlus_DataBuffer B) {
 	B.ConsumeBit(Temp); bDodg = Temp != 0;
 	B.ConsumeBit(Temp); bFire = Temp != 0;
 	B.ConsumeBit(Temp); bAFir = Temp != 0;
-	B.ConsumeBit(Temp); bFFir = Temp != 0;
-	B.ConsumeBit(Temp); bFAFr = Temp != 0;
+	B.ConsumeBit(Temp); bForceFireTap = Temp != 0;
+	B.ConsumeBit(Temp); bForceAltTap = Temp != 0;
+	B.ConsumeBit(Temp); bDetReady = Temp != 0;
+	B.ConsumeBit(Temp); bDetEightballInstant = Temp != 0;
+	B.ConsumeBits(3, DetWeaponIndex);
+	B.ConsumeBits(4, DetChargeData);
 	B.ConsumeBits(15, SavedViewRotation.Pitch); SavedViewRotation.Pitch = SavedViewRotation.Pitch << 17 >> 17;
 	B.ConsumeBits(16, SavedViewRotation.Yaw);
 	SavedViewRotation.Roll = 0;
-}
-
-function bool IsSimilarTo(IGPlus_SavedInput Other) {
-	return
-		bLive == Other.bLive &&
-		bForw == Other.bForw &&
-		bBack == Other.bBack &&
-		bLeft == Other.bLeft &&
-		bRigh == Other.bRigh &&
-		bWalk == Other.bWalk &&
-		bDuck == Other.bDuck &&
-		bJump == Other.bJump &&
-		bDodg == Other.bDodg &&
-		bFire == Other.bFire &&
-		bAFir == Other.bAFir &&
-		bFFir == Other.bFFir &&
-		bFAFr == Other.bFAFr &&
-		SavedViewRotation.Pitch == Other.SavedViewRotation.Pitch &&
-		SavedViewRotation.Yaw == Other.SavedViewRotation.Yaw;
 }
 
 defaultproperties {
 	bHidden=True
 	DrawType=DT_None
 	RemoteRole=ROLE_None
-	SerializedBits=64
-}
+		SerializedBits=73
+	}

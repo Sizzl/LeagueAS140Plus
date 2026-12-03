@@ -11,10 +11,18 @@ var vector ExtrapolationDelta;
 
 simulated function PostBeginPlay()
 {
+	local WeaponSettingsRepl WS;
+
 	if (ROLE == ROLE_Authority)
 	{
 		ForEach AllActors(Class'IGPlus_WeaponImplementation', WImp)
 			break;
+	}
+
+	WS = GetWeaponSettings();
+	if (WS != none) {
+		Speed = WS.PulseSphereSpeed;
+		SetCollisionSize(WS.PulseSphereCollisionRadius, WS.PulseSphereCollisionHeight);
 	}
 
 	Super.PostBeginPlay();
@@ -40,20 +48,36 @@ simulated final function WeaponSettingsRepl GetWeaponSettings() {
 simulated function PostNetBeginPlay()
 {
 	local PlayerPawn In;
-    local ST_PulseGun PG;
+	local ST_PulseGun PG;
+	local vector FakeLocation;
+	local vector MyDir;
+	local ST_PlasmaSphere MatchedDummy;
 
 	super.PostNetBeginPlay();
 
 	if (GetWeaponSettings().PulseCompensatePing && bbPlayer(Instigator) != none && bbPlayer(Instigator).ClientWeaponSettingsData.bPulseUseClientSideAnimations == true) {
 
 		In = PlayerPawn(Instigator);
-		if (In != none && Viewport(In.Player) != none)
+		if (In != none && Viewport(In.Player) != none && (bbPlayer(In) == none || bbPlayer(In).IGPlus_InDemoPlayback() == false))
 			InstigatingPlayer = In;
 
 		if (InstigatingPlayer != none) {
 			PG = ST_PulseGun(InstigatingPlayer.Weapon);
-			if (PG != none && PG.LocalPlasmaSphereDummy != none && PG.LocalPlasmaSphereDummy.bDeleteMe == false)
-				PG.LocalPlasmaSphereDummy.Destroy();
+			if (PG != none)
+			{
+				MyDir = Normal(Velocity);
+				MatchedDummy = PG.FindBestMatchingDummy(MyDir);
+
+				if (MatchedDummy != none)
+				{
+					FakeLocation = MatchedDummy.Location;
+					PG.ClearDummyFromArray(MatchedDummy);
+					MatchedDummy.Destroy();
+					SetLocation(FakeLocation);
+				}
+
+				ExtrapolationDelta = (Velocity * class'bbPlayer'.static.IGPlus_OwnProjLead(InstigatingPlayer));
+			}
 		}
 	} else {
 		Disable('Tick');
@@ -67,13 +91,13 @@ simulated event Tick(float Delta) {
     if (InstigatingPlayer == none)
         return;
 
-    if (bbPlayer(InstigatingPlayer) != none && bbPlayer(InstigatingPlayer).zzbDemoPlayback)
+    if (bbPlayer(InstigatingPlayer) != none && bbPlayer(InstigatingPlayer).IGPlus_InDemoPlayback())
         return;
 
     // Extrapolate locally to compensate for ping
     if (Physics != PHYS_None) {
-        NewXPolDelta = (Velocity * (0.0005 * Level.TimeDilation * InstigatingPlayer.PlayerReplicationInfo.Ping));
-        MoveSmooth(NewXPolDelta - ExtrapolationDelta);
+        NewXPolDelta = (Velocity * class'bbPlayer'.static.IGPlus_OwnProjLead(InstigatingPlayer));
+        Move(NewXPolDelta - ExtrapolationDelta);
         ExtrapolationDelta = NewXPolDelta;
     }
 }
@@ -124,6 +148,9 @@ simulated function Explode(vector HitLocation, vector HitNormal)
 
 simulated function ProcessTouch (Actor Other, vector HitLocation)
 {
+	// A rewound copy (ping fast-forward) gets the crouch cut-off stock Touch gives real players
+	if (UTPlusDummy(Other) != None && UTPlusDummy(Other).AdjustHitLocation(HitLocation, Velocity) == false)
+		return;
 	if (Other == Instigator)
         return;
 

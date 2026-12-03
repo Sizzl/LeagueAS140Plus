@@ -7,3 +7,12 @@ PostBuildHook.bat
 /System/**/*.u
 /System/**/*.uz
 
+
+build_all.sh
+build.sh
+
+.env
+.cursorignore
+.DS_Store
+deploy.conf
+

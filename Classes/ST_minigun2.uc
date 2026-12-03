@@ -49,9 +49,6 @@ class ST_minigun2 extends minigun2;
 var IGPlus_WeaponImplementation WImp;
 var float FireInterval, NextFireInterval;
 
-// For Special minigun
-var int HitCounter;
-
 var WeaponSettingsRepl WSettings;
 
 simulated final function WeaponSettingsRepl FindWeaponSettings() {
@@ -241,6 +238,181 @@ state AltFiring
 Begin:
 }
 
+state ClientFiring
+{
+	simulated function AnimEnd()
+	{
+		local TournamentPlayer T;
+
+		T = TournamentPlayer(Owner);
+		if (T != None && T.ClientPending != None) {
+			GotoState('ClientDown');
+			return;
+		}
+
+		if ( (Pawn(Owner) == None) || (AmmoType.AmmoAmount <= 0) )
+		{
+			PlayUnwind();
+			GotoState('');
+		}
+		else if ( !bCanClientFire )
+			GotoState('');
+		else if ( Pawn(Owner).bFire != 0 )
+			Global.ClientFire(0);
+		else if ( Pawn(Owner).bAltFire != 0 )
+			Global.ClientAltFire(0);
+		else
+		{
+			PlayUnwind();
+			GotoState('ClientFinish');
+		}
+	}
+
+	simulated function BeginState()
+	{
+		AmbientSound = FireSound;
+		bSteadyFlash3rd = true;
+	}
+
+	simulated function EndState()
+	{
+		bSteadyFlash3rd = false;
+		Super.EndState();
+	}
+}
+
+simulated state ClientAltFiring
+{
+	simulated function Tick( float DeltaTime)
+	{
+		local TournamentPlayer T;
+
+		T = TournamentPlayer(Owner);
+		if (T != None && T.ClientPending != None) {
+			GotoState('ClientDown');
+			return;
+		}
+
+		if ( bFiredShot && (Pawn(Owner) != None) && (Pawn(Owner).bAltFire == 0) )
+			AnimEnd();
+	}
+
+	simulated function AnimEnd()
+	{
+		local TournamentPlayer T;
+
+		T = TournamentPlayer(Owner);
+		if (T != None && T.ClientPending != None) {
+			GotoState('ClientDown');
+			return;
+		}
+
+		if ( (Pawn(Owner) == None) || (AmmoType.AmmoAmount <= 0) )
+		{
+			PlayUnwind();
+			GotoState('');
+		}
+		else if ( !bCanClientFire )
+			GotoState('');
+		else if ( Pawn(Owner).bAltFire != 0 )
+		{
+			if ( (AnimSequence != 'Shoot2') || !bAnimLoop )
+			{	
+				AmbientSound = AltFireSound;
+				SoundVolume = 255*Pawn(Owner).SoundDampening;
+				LoopAnim('Shoot2',1.9);
+			}
+			else if ( AmbientSound == None )
+				AmbientSound = FireSound;
+
+			if ( Affector != None )
+				Affector.FireEffect();
+			if ( PlayerPawn(Owner) != None )
+				PlayerPawn(Owner).ShakeView(ShakeTime, ShakeMag, ShakeVert);
+		}
+		else
+		{
+			PlayUnwind();
+			bSteadyFlash3rd = false;
+			GotoState('ClientFinish');
+		}
+	}
+
+	simulated function BeginState()
+	{
+		bSteadyFlash3rd = true;
+		AmbientSound = FireSound;
+		bFiredShot = false;
+	}
+
+	simulated function EndState()
+	{
+		bSteadyFlash3rd = false;
+		bFiredShot = false;
+		Super.EndState();
+	}
+Begin:
+	Sleep(0.13);
+	bFiredShot = true;
+}
+
+state ClientFinish
+{
+	simulated function bool ClientFire(float Value)
+	{
+		bForceFire = bForceFire || ( bCanClientFire && (Pawn(Owner) != None) && (AmmoType.AmmoAmount > 0) );
+		return bForceFire;
+	}
+
+	simulated function bool ClientAltFire(float Value)
+	{
+		bForceAltFire = bForceAltFire || ( bCanClientFire && (Pawn(Owner) != None) && (AmmoType.AmmoAmount > 0) );
+		return bForceAltFire;
+	}
+
+	simulated function AnimEnd()
+	{
+		local TournamentPlayer T;
+
+		T = TournamentPlayer(Owner);
+		if (T != None && T.ClientPending != None) {
+			GotoState('ClientDown');
+			return;
+		}
+
+		if ( bCanClientFire && (PlayerPawn(Owner) != None) && (AmmoType.AmmoAmount > 0) )
+		{
+			if ( bForceFire || (Pawn(Owner).bFire != 0) )
+			{
+				Global.ClientFire(0);
+				return;
+			}
+			else if ( bForceAltFire || (Pawn(Owner).bAltFire != 0) )
+			{
+				Global.ClientAltFire(0);
+				return;
+			}
+		}			
+		GotoState('');
+		Global.AnimEnd();
+	}
+
+	simulated function EndState()
+	{
+		bSteadyFlash3rd = false;
+		bForceFire = false;
+		bForceAltFire = false;
+		AmbientSound = None;
+	}
+
+	simulated function BeginState()
+	{
+		bSteadyFlash3rd = false;
+		bForceFire = false;
+		bForceAltFire = false;
+	}
+}
+
 State ClientDown
 {
 	simulated function AnimEnd()
@@ -265,7 +437,37 @@ State ClientDown
 		}
 	}
 
-	simulated function BeginState();
+	simulated function BeginState()
+	{
+		Disable('Tick'); // stock: ClientDown.Tick would leave the state before AnimEnd swaps
+		TweenDown();
+	}
+}
+
+function TraceFire(float Accuracy) {
+	local vector HitLocation, HitNormal, StartTrace, EndTrace, X,Y,Z, AimDir;
+	local actor Other;
+
+	Owner.MakeNoise(Pawn(Owner).SoundDampening);
+	GetAxes(Pawn(Owner).ViewRotation,X,Y,Z);
+	StartTrace = Owner.Location + CalcDrawOffset() + FireOffset.Y * Y + FireOffset.Z * Z;
+	if (bbPlayer(Owner) != None && GetWeaponSettings() != None && GetWeaponSettings().bEnablePingCompensation)
+		StartTrace.Z -= bbPlayer(Owner).GetMoverFireZOffset(true);
+	AdjustedAim = Pawn(Owner).AdjustAim(1000000, StartTrace, 2.75*AimError, False, False);
+	EndTrace = StartTrace + Accuracy * (FRand() - 0.5 )* Y * 1000
+		+ Accuracy * (FRand() - 0.5 ) * Z * 1000;
+	AimDir = vector(AdjustedAim);
+	EndTrace += (10000 * AimDir);
+	Other = Pawn(Owner).TraceShot(HitLocation,HitNormal,EndTrace,StartTrace);
+
+	Count++;
+	if ( Count == 4 )
+	{
+		Count = 0;
+		if ( VSize(HitLocation - StartTrace) > 250 )
+			Spawn(class'MTracer',,, StartTrace + 96 * AimDir,rotator(EndTrace - StartTrace));
+	}
+	ProcessTraceHit(Other, HitLocation, HitNormal, vector(AdjustedAim),Y,Z);
 }
 
 function ProcessTraceHit(Actor Other, Vector HitLocation, Vector HitNormal, Vector X, Vector Y, Vector Z)
@@ -288,24 +490,19 @@ function ProcessTraceHit(Actor Other, Vector HitLocation, Vector HitNormal, Vect
 
 		if ( Other.IsA('Bot') && (FRand() < 0.2) )
 			Pawn(Other).WarnTarget(PawnOwner, 500, X);
-		rndDam = WImp.WeaponSettings.MinigunMinDamage + Rand(WImp.WeaponSettings.MinigunMaxDamage - WImp.WeaponSettings.MinigunMinDamage + 1);
+
+		If (isInState('AltFiring'))
+			rndDam = WImp.WeaponSettings.MinigunAltMinDamage + Rand(WImp.WeaponSettings.MinigunAltMaxDamage - WImp.WeaponSettings.MinigunAltMinDamage + 1);
+
+		else
+			rndDam = WImp.WeaponSettings.MinigunMinDamage + Rand(WImp.WeaponSettings.MinigunMaxDamage - WImp.WeaponSettings.MinigunMinDamage + 1);
+
 		if ( Level.Game.GetPropertyText("NoLockdown") == "1" || FRand() >= 0.2 )
 			X = vect(0, 0, 0);
 		else
 			X *= 2.5;
 		Other.TakeDamage(rndDam, PawnOwner, HitLocation, rndDam*500.0*X, MyDamageType);
 	}
-
-	if (Pawn(Other) != None && Other != Owner && Pawn(Other).Health > 0)
-	{	// We hit a pawn that wasn't the owner or dead.
-		HitCounter++;						// +1 hit
-		if (HitCounter == 8)
-		{	// Wowsers!
-			HitCounter = 0;
-		}
-	}
-	else
-		HitCounter = 0;
 }
 
 function SetSwitchPriority(pawn Other)
@@ -345,7 +542,12 @@ simulated function PlaySelect() {
 	bForceAltFire = false;
 	bCanClientFire = false;
 	if ( !IsAnimating() || (AnimSequence != 'Select') )
-		PlayAnim('Select',GetWeaponSettings().MinigunSelectAnimSpeed(),0.0);
+		// Just joined: the weapon settings may not be here yet. A speed read
+		// from none is 0, the animation never ends and the weapon never fires.
+		if (GetWeaponSettings() != None)
+			PlayAnim('Select', GetWeaponSettings().MinigunSelectAnimSpeed(), 0.0);
+		else
+			PlayAnim('Select', 1.0, 0.0);
 	Owner.PlaySound(SelectSound, SLOT_Misc, Pawn(Owner).SoundDampening);
 
 	AmbientSound = none;

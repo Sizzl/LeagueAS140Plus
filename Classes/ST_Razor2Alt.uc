@@ -7,6 +7,24 @@ var bool bClientVisualOnly;
 
 var PlayerPawn InstigatingPlayer;
 var vector ExtrapolationDelta;
+// Server, predicted self-knockback: the shooter's fire step and launch.
+var float IGPlus_FireTS;
+var vector IGPlus_SpawnLoc;
+var float IGPlus_Speed;
+
+// Push-Safe Aim from a moving lift (IGPlus_LiftShot): server, the flight
+// near the lift; clients, its speed, as it was sent held still.
+var IGPlus_LiftShot IGPlus_Lift;
+var vector IGPlus_HeldVelocity;
+// Where the server spawned it before the ping catch-up: other players draw it
+// from there (IGPlus_Glide).
+var vector IGPlus_SkipStart;
+
+replication
+{
+	reliable if (Role == ROLE_Authority && bNetInitial)
+		IGPlus_HeldVelocity, IGPlus_SkipStart;
+}
 
 simulated function PostBeginPlay()
 {
@@ -39,46 +57,79 @@ simulated final function WeaponSettingsRepl GetWeaponSettings() {
 simulated function PostNetBeginPlay()
 {
 	local PlayerPawn In;
-    local ST_ripper R;
+	local ST_Razor2Alt RazAlt;
+	local vector FakeLocation;
 
 	super.PostNetBeginPlay();
+
+	class'IGPlus_Glide'.static.Begin(self, IGPlus_SkipStart,
+		bbPlayer(Instigator) != None && bbPlayer(Instigator).ClientWeaponSettingsData.bRipperUseClientSideAnimations);
 
 	if (GetWeaponSettings().RipperCompensatePing && bbPlayer(Instigator) != none && bbPlayer(Instigator).ClientWeaponSettingsData.bRipperUseClientSideAnimations == true)
 	{
 		In = PlayerPawn(Instigator);
-		if (In != none && Viewport(In.Player) != none)
+		if (In != none && Viewport(In.Player) != none && (bbPlayer(In) == none || bbPlayer(In).IGPlus_InDemoPlayback() == false))
 			InstigatingPlayer = In;
 
 		if (InstigatingPlayer != none) {
-			R = ST_ripper(InstigatingPlayer.Weapon);
-			if (R != none && R.LocalRazor2AltDummy != none && R.LocalRazor2AltDummy.bDeleteMe == false)
-				R.LocalRazor2AltDummy.Destroy();
+			foreach AllActors(class'ST_Razor2Alt', RazAlt)
+			{
+				if (RazAlt.bClientVisualOnly && RazAlt.Owner == InstigatingPlayer && !RazAlt.bDeleteMe)
+				{
+					FakeLocation = RazAlt.Location;
+					RazAlt.Destroy();
+					SetLocation(FakeLocation);
+					ExtrapolationDelta = (Velocity * class'bbPlayer'.static.IGPlus_OwnProjLead(InstigatingPlayer));
+					break;
+				}
+			}
 		}
-	} else {
+	} else if (IGPlus_HeldVelocity == vect(0,0,0)) {
 		Disable('Tick');
 	}
 }
 
 simulated event Tick(float Delta) {
-    local vector NewXPolDelta;
-    super.Tick(Delta);
+	local vector NewXPolDelta;
+	super.Tick(Delta);
 
-    if (InstigatingPlayer == none)
-        return;
+	// Sent held still from a moving lift (IGPlus_LiftShot): its speed came
+	// with it. A zero speed is not sent at all, so what is here is this
+	// class's own start-up guess (from its rotation): replace it.
+	if (IGPlus_HeldVelocity != vect(0,0,0) && Role < ROLE_Authority) {
+		if (Physics != PHYS_None) {
+			Velocity = IGPlus_HeldVelocity;
+			if (InstigatingPlayer != None)
+				ExtrapolationDelta = Velocity * class'bbPlayer'.static.IGPlus_OwnProjLead(InstigatingPlayer);
+		}
+		IGPlus_HeldVelocity = vect(0,0,0);
+		if (bCollideActors == false && bClientVisualOnly == false)
+			SetCollision(default.bCollideActors, default.bBlockActors, default.bBlockPlayers);
+	}
 
-    if (bbPlayer(InstigatingPlayer) != none && bbPlayer(InstigatingPlayer).zzbDemoPlayback)
-        return;
+	if (InstigatingPlayer == none)
+		return;
 
-    // Extrapolate locally to compensate for ping
+	if (bbPlayer(InstigatingPlayer) != none && bbPlayer(InstigatingPlayer).IGPlus_InDemoPlayback())
+		return;
+
+	// Extrapolate locally to compensate for ping
 	if (Physics != PHYS_None) {
-		NewXPolDelta = (Velocity * (0.0005 * Level.TimeDilation * InstigatingPlayer.PlayerReplicationInfo.Ping));
-		MoveSmooth(NewXPolDelta - ExtrapolationDelta);
+		NewXPolDelta = (Velocity * class'bbPlayer'.static.IGPlus_OwnProjLead(InstigatingPlayer));
+		Move(NewXPolDelta - ExtrapolationDelta);
 		ExtrapolationDelta = NewXPolDelta;
 	}
 }
 
 auto state Flying
 {
+	simulated function HitWall(vector HitNormal, actor Wall)
+	{
+		if (IGPlus_Lift != None && IGPlus_Lift.PassHitWall(Wall))
+			return;
+		Super.HitWall(HitNormal, Wall);
+	}
+
 	function ProcessTouch (Actor Other, Vector HitLocation)
 	{
 		if (Other != Instigator && bClientVisualOnly)
@@ -87,6 +138,10 @@ auto state Flying
 			Destroy();
 			return;
 		}
+
+		// A rewound copy (ping fast-forward) gets the crouch cut-off stock Touch gives real players
+		if (UTPlusDummy(Other) != None && UTPlusDummy(Other).AdjustHitLocation(HitLocation, Velocity) == false)
+			return;
 
 		if ( Other != Instigator ) 
 		{
@@ -124,6 +179,7 @@ auto state Flying
 		local actor Victims;
 		local float damageScale, dist;
 		local vector dir;
+		local bbPlayer bbP;
 
 		if (bClientVisualOnly)
 		{
@@ -131,6 +187,13 @@ auto state Flying
 			Destroy();
 			return;
 		}
+
+		// Predicted self-knockback: its age is its travel over its speed.
+		bbP = bbPlayer(Instigator);
+		if (IGPlus_FireTS > 0.0 && IGPlus_Speed > 0.0 && bbP != none && bbP.IGPlus_PredictedSelfKnockback)
+			bbP.IGPlus_SKBeginCapture();
+		else
+			bbP = none;
 
 		if (WImp.WeaponSettings.bEnableEnhancedSplashRipperSecondary) {
 			WImp.EnhancedHurtRadius(
@@ -166,6 +229,9 @@ auto state Flying
 			}
 			bHurtEntry = false;
 		}
+		if (bbP != none)
+			bbP.IGPlus_SKEndCaptureFor(self,
+				IGPlus_FireTS + VSize(Location - IGPlus_SpawnLoc) / IGPlus_Speed, HitLocation);
 		MakeNoise(1.0);
 	}
 }

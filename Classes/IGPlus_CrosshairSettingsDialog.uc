@@ -36,11 +36,11 @@ defaultproperties
 	BackgroundBrightness=48
 
 	ClientClass=class'IGPlus_CrosshairSettingsContent'
-	WindowTitle="IG+ Crosshair Factory Settings"
+	WindowTitle="IG+ Crosshair Factory"
 	bSizable=False
-	bStatusBar=False
-	WinWidth=442
-	WinHeight=476
-	MinWinWidth=442
-	MinWinHeight=476
+	bStatusBar=True
+	WinWidth=602
+	WinHeight=489
+	MinWinWidth=602
+	MinWinHeight=489
 }

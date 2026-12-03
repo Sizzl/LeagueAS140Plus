@@ -23,6 +23,7 @@ var config bool  bEnableEnhancedSplashRockets;
 var config bool  bEnhancedSplashIgnoreStationaryPawns;
 var config float SplashMaxDiffraction;
 var config float SplashMinDiffractionDistance;
+var config float SplashWraparoundRadiusScale;
 
 var config float HeadHalfHeight;
 var config float HeadRadius;
@@ -42,9 +43,11 @@ var config bool  SniperUseReducedHitbox;
 var config float EightballSelectTime;
 var config float EightballDownTime;
 var config float RocketDamage;
+var config float RocketSelfDamage;
 var config float RocketHurtRadius;
 var config float RocketMomentum;
 var config float RocketSpreadSpacingDegrees;
+var config float RocketSpeed;
 var config float GrenadeDamage;
 var config float GrenadeHurtRadius;
 var config float GrenadeMomentum;
@@ -60,6 +63,7 @@ var config float FlakChunkDropOffStart;
 var config float FlakChunkDropOffEnd;
 var config float FlakChunkDropOffDamageRatio;
 var config bool  FlakChunkRandomSpread;
+var config float FlakChunkRandomSpreadSize;
 var config float FlakSlugDamage;
 var config float FlakSlugHurtRadius;
 var config float FlakSlugMomentum;
@@ -86,12 +90,17 @@ var config float MinigunBulletInterval;
 var config float MinigunAlternateBulletInterval;
 var config float MinigunMinDamage;
 var config float MinigunMaxDamage;
+var config float MinigunAltMinDamage;
+var config float MinigunAltMaxDamage;
 
 var config float PulseSelectTime;
 var config float PulseDownTime;
 var config float PulseSphereDamage;
 var config float PulseSphereMomentum;
+var config float PulseSphereSpeed;
 var config float PulseSphereFireRate;
+var config float PulseSphereCollisionRadius;
+var config float PulseSphereCollisionHeight;
 var config float PulseBoltDPS;
 var config float PulseBoltMomentum;
 var config float PulseBoltMaxAccumulate;
@@ -115,6 +124,7 @@ var config float ShockProjectileHealth;
 var config float ShockComboDamage;
 var config float ShockComboMomentum;
 var config float ShockComboHurtRadius;
+var config int   ShockComboRewindMax;
 
 var config float BioSelectTime;
 var config float BioDownTime;
@@ -161,27 +171,211 @@ var config float TranslocatorDownTime;
 var config float TranslocatorHealth;
 var config bool  TranslocatorCompensatePing;
 
-var config string DefaultWeaponClass;
-
-var config int   InvisibilityDuration;
-
+// Also turns on Sub Tick Compensation (UTPlusDummy.CompStart) and Precise
+// Rewind Time (bbPlayer.IGPlus_PRTNote).
 var config bool  bEnablePingCompensation;
 
-var config bool  bEnableSubTickCompensation;
+var config int   PreciseRewindTimeMaxDeviationMs;
 
 var config int   PingCompensationMax;
 
+// NextIG and NextSA only: do shots from a player who just died still count?
+// Every other mode reads the server setting bEnableAllWeaponTrades.
+var config bool  bEnableTrades;
+
+// Fire Time Order: rifle and sniper shots that reach the server in the same
+// tick run in the order they were fired, not in the order their packets
+// arrived (bbPlayer.IGPlus_QueueShot). Off here. NextIG, NextSA and NextSDOM start with
+// it on (WeaponSettingsNext).
+var config bool  bEnableFireTimeOrder;
+
 var config bool  bEnableAnimationAdaptiveHeadHitbox;
 
-var config bool  bAdvancedSpawns;
-var config bool  bSafeSpawns;
-var config int   DefaultSpawnWeight;
-var config int   MinSpawnDistance;
-var config int   MinSpawnZVariance;
-var config int   SpawnRelevantDistance;
-var config float SpawnNearLastPenalty;
-var config float SpawnRecentPenalty;
-var config float SpawnLOSPenalty;
+var config int   InvisibilityDuration;
+
+var config int   ShieldBeltCharge;
+
+var config int   ArmorCharge;
+
+var config int   ThighPadsCharge;
+
+var config int   HealthPackHealingAmount;
+
+// NextIG (Mode 1) and NextSA (Mode 2) keep only the settings they use in
+// their ini section: the rewind and hitbox ones, and their own weapon's (the
+// same ones the menu's Weapon tab shows, IGPlus_WeaponSettingsContent).
+// SaveConfig always writes every setting, so the others are taken out again
+// after it. A setting that is not in the ini keeps its default.
+// A new setting has to be added here, or it stays in those sections.
+function TrimConfigTo(int Mode) {
+	if (Mode != 1 && Mode != 2 && Mode != 3) {
+		// Not read outside the Next modes.
+		ClearConfig("bEnableTrades");
+		return;
+	}
+	// NextSDOM keeps the rest of its section.
+	if (Mode == 3)
+		return;
+	ClearConfig("bReplaceImpactHammer");
+	ClearConfig("bReplaceTranslocator");
+	ClearConfig("bReplaceEnforcer");
+	ClearConfig("bReplaceBioRifle");
+	ClearConfig("bReplaceShockRifle");
+	ClearConfig("bReplaceSuperShockRifle");
+	ClearConfig("bReplacePulseGun");
+	ClearConfig("bReplaceRipper");
+	ClearConfig("bReplaceMinigun");
+	ClearConfig("bReplaceFlakCannon");
+	ClearConfig("bReplaceRocketLauncher");
+	ClearConfig("bReplaceSniperRifle");
+	ClearConfig("bReplaceWarheadLauncher");
+	ClearConfig("bEnableEnhancedSplashBio");
+	ClearConfig("bEnableEnhancedSplashShockCombo");
+	ClearConfig("bEnableEnhancedSplashShockProjectile");
+	ClearConfig("bEnableEnhancedSplashRipperSecondary");
+	ClearConfig("bEnableEnhancedSplashFlakSlug");
+	ClearConfig("bEnableEnhancedSplashRockets");
+	ClearConfig("bEnhancedSplashIgnoreStationaryPawns");
+	ClearConfig("SplashMaxDiffraction");
+	ClearConfig("SplashMinDiffractionDistance");
+	ClearConfig("SplashWraparoundRadiusScale");
+	ClearConfig("WarheadSelectTime");
+	ClearConfig("WarheadDownTime");
+	// The Next rifles come up as the NewNet rifles do, with no setting.
+	ClearConfig("SniperSelectTime");
+	ClearConfig("SniperDownTime");
+	if (Mode != 2) ClearConfig("SniperDamage");
+	if (Mode != 2) ClearConfig("SniperHeadshotDamage");
+	if (Mode != 2) ClearConfig("SniperMomentum");
+	if (Mode != 2) ClearConfig("SniperHeadshotMomentum");
+	if (Mode != 2) ClearConfig("SniperReloadTime");
+	if (Mode != 2) ClearConfig("SniperUseReducedHitbox");
+	ClearConfig("EightballSelectTime");
+	ClearConfig("EightballDownTime");
+	ClearConfig("RocketDamage");
+	ClearConfig("RocketSelfDamage");
+	ClearConfig("RocketHurtRadius");
+	ClearConfig("RocketMomentum");
+	ClearConfig("RocketSpreadSpacingDegrees");
+	ClearConfig("RocketSpeed");
+	ClearConfig("GrenadeDamage");
+	ClearConfig("GrenadeHurtRadius");
+	ClearConfig("GrenadeMomentum");
+	ClearConfig("RocketCompensatePing");
+	ClearConfig("FlakSelectTime");
+	ClearConfig("FlakPostSelectTime");
+	ClearConfig("FlakDownTime");
+	ClearConfig("FlakChunkDamage");
+	ClearConfig("FlakChunkMomentum");
+	ClearConfig("FlakChunkLifespan");
+	ClearConfig("FlakChunkDropOffStart");
+	ClearConfig("FlakChunkDropOffEnd");
+	ClearConfig("FlakChunkDropOffDamageRatio");
+	ClearConfig("FlakChunkRandomSpread");
+	ClearConfig("FlakChunkRandomSpreadSize");
+	ClearConfig("FlakSlugDamage");
+	ClearConfig("FlakSlugHurtRadius");
+	ClearConfig("FlakSlugMomentum");
+	ClearConfig("FlakCompensatePing");
+	ClearConfig("RipperSelectTime");
+	ClearConfig("RipperDownTime");
+	ClearConfig("RipperHeadshotDamage");
+	ClearConfig("RipperHeadShotDamageWallMultiplier");
+	ClearConfig("RipperHeadshotMomentum");
+	ClearConfig("RipperPrimaryDamage");
+	ClearConfig("RipperPrimaryDamageWallMultiplier");
+	ClearConfig("RipperPrimaryMomentum");
+	ClearConfig("RipperSecondaryHurtRadius");
+	ClearConfig("RipperSecondaryDamage");
+	ClearConfig("RipperSecondaryMomentum");
+	ClearConfig("RipperCompensatePing");
+	ClearConfig("MinigunSelectTime");
+	ClearConfig("MinigunDownTime");
+	ClearConfig("MinigunSpinUpTime");
+	ClearConfig("MinigunUnwindTime");
+	ClearConfig("MinigunBulletInterval");
+	ClearConfig("MinigunAlternateBulletInterval");
+	ClearConfig("MinigunMinDamage");
+	ClearConfig("MinigunMaxDamage");
+	ClearConfig("MinigunAltMinDamage");
+	ClearConfig("MinigunAltMaxDamage");
+	ClearConfig("PulseSelectTime");
+	ClearConfig("PulseDownTime");
+	ClearConfig("PulseSphereDamage");
+	ClearConfig("PulseSphereMomentum");
+	ClearConfig("PulseSphereSpeed");
+	ClearConfig("PulseSphereFireRate");
+	ClearConfig("PulseSphereCollisionRadius");
+	ClearConfig("PulseSphereCollisionHeight");
+	ClearConfig("PulseBoltDPS");
+	ClearConfig("PulseBoltMomentum");
+	ClearConfig("PulseBoltMaxAccumulate");
+	ClearConfig("PulseBoltGrowthDelay");
+	ClearConfig("PulseBoltMaxSegments");
+	ClearConfig("PulseCompensatePing");
+	ClearConfig("ShockSelectTime");
+	ClearConfig("ShockDownTime");
+	ClearConfig("ShockBeamDamage");
+	ClearConfig("ShockBeamMomentum");
+	if (Mode != 1) ClearConfig("ShockBeamUseReducedHitbox");
+	ClearConfig("ShockProjectileDamage");
+	ClearConfig("ShockProjectileHurtRadius");
+	ClearConfig("ShockProjectileMomentum");
+	ClearConfig("ShockProjectileBlockBullets");
+	ClearConfig("ShockProjectileBlockFlakChunk");
+	ClearConfig("ShockProjectileBlockFlakSlug");
+	ClearConfig("ShockProjectileTakeDamage");
+	ClearConfig("ShockProjectileHealth");
+	ClearConfig("ShockComboDamage");
+	ClearConfig("ShockComboMomentum");
+	ClearConfig("ShockComboHurtRadius");
+	ClearConfig("ShockComboRewindMax");
+	ClearConfig("BioSelectTime");
+	ClearConfig("BioDownTime");
+	ClearConfig("BioDamage");
+	ClearConfig("BioMomentum");
+	ClearConfig("BioPrimaryInstantExplosion");
+	ClearConfig("BioAltDamage");
+	ClearConfig("BioAltMomentum");
+	ClearConfig("BioHurtRadiusBase");
+	ClearConfig("BioHurtRadiusMax");
+	ClearConfig("BioCompensatePing");
+	ClearConfig("EnforcerSelectTime");
+	ClearConfig("EnforcerDownTime");
+	ClearConfig("EnforcerDamage");
+	ClearConfig("EnforcerMomentum");
+	ClearConfig("EnforcerReloadTime");
+	ClearConfig("EnforcerReloadTimeAlt");
+	ClearConfig("EnforcerReloadTimeRepeat");
+	ClearConfig("EnforcerUseReducedHitbox");
+	ClearConfig("EnforcerAllowDouble");
+	ClearConfig("EnforcerDamageDouble");
+	ClearConfig("EnforcerMomentumDouble");
+	ClearConfig("EnforcerShotOffsetDouble");
+	ClearConfig("EnforcerReloadTimeDouble");
+	ClearConfig("EnforcerReloadTimeAltDouble");
+	ClearConfig("EnforcerReloadTimeRepeatDouble");
+	ClearConfig("HammerSelectTime");
+	ClearConfig("HammerDownTime");
+	ClearConfig("HammerDamage");
+	ClearConfig("HammerMomentum");
+	ClearConfig("HammerSelfDamage");
+	ClearConfig("HammerSelfMomentum");
+	ClearConfig("HammerAltDamage");
+	ClearConfig("HammerAltMomentum");
+	ClearConfig("HammerAltSelfDamage");
+	ClearConfig("HammerAltSelfMomentum");
+	ClearConfig("TranslocatorSelectTime");
+	ClearConfig("TranslocatorOutSelectTime");
+	ClearConfig("TranslocatorDownTime");
+	ClearConfig("TranslocatorHealth");
+	ClearConfig("TranslocatorCompensatePing");
+	ClearConfig("InvisibilityDuration");
+	ClearConfig("ShieldBeltCharge");
+	ClearConfig("ArmorCharge");
+	ClearConfig("ThighPadsCharge");
+	ClearConfig("HealthPackHealingAmount");
+}
 
 defaultproperties
 {
@@ -204,12 +398,13 @@ defaultproperties
 	bEnableEnhancedSplashShockProjectile=False
 	bEnableEnhancedSplashRipperSecondary=False
 	bEnableEnhancedSplashFlakSlug=False
-	bEnableEnhancedSplashRockets=False
+	bEnableEnhancedSplashRockets=True
 	SplashMaxDiffraction=0.5
 	SplashMinDiffractionDistance=50.0
+	SplashWraparoundRadiusScale=1.0
 
 	HeadHalfHeight=7.5
-	HeadRadius=10.0
+	HeadRadius=11.0
 
 	WarheadSelectTime=0.5
 	WarheadDownTime=0.233333
@@ -227,13 +422,15 @@ defaultproperties
 	EightballSelectTime=0.606061
 	EightballDownTime=0.366667
 	RocketDamage=75
+	RocketSelfDamage=75
 	RocketHurtRadius=220
 	RocketMomentum=1.0
 	RocketSpreadSpacingDegrees=3.6
+	RocketSpeed=900.0
 	GrenadeDamage=80
 	GrenadeHurtRadius=200
 	GrenadeMomentum=1.0
-	RocketCompensatePing=False
+	RocketCompensatePing=True
 
 	FlakSelectTime=0.625
 	FlakPostSelectTime=0.384615
@@ -245,10 +442,11 @@ defaultproperties
 	FlakChunkDropOffEnd=0.0
 	FlakChunkDropOffDamageRatio=1.0
 	FlakChunkRandomSpread=True
+	FlakChunkRandomSpreadSize=2000
 	FlakSlugDamage=70
 	FlakSlugHurtRadius=150
 	FlakSlugMomentum=1.0
-	FlakCompensatePing=False
+	FlakCompensatePing=True
 
 	RipperSelectTime=0.75
 	RipperDownTime=0.2
@@ -261,7 +459,7 @@ defaultproperties
 	RipperSecondaryHurtRadius=180
 	RipperSecondaryDamage=34
 	RipperSecondaryMomentum=1.0
-	RipperCompensatePing=False
+	RipperCompensatePing=True
 
 	MinigunSelectTime=0.555556
 	MinigunDownTime=0.333333
@@ -271,18 +469,23 @@ defaultproperties
 	MinigunAlternateBulletInterval=0.050
 	MinigunMinDamage=5
 	MinigunMaxDamage=7
+	MinigunAltMinDamage=5
+	MinigunAltMaxDamage=7
 
 	PulseSelectTime=0.444444
 	PulseDownTime=0.26
 	PulseSphereDamage=20
 	PulseSphereMomentum=1.0
 	PulseSphereFireRate=0.18
+	PulseSphereSpeed=1450.0
+	PulseSphereCollisionRadius=6.0
+	PulseSphereCollisionHeight=6.0
 	PulseBoltDPS=72
 	PulseBoltMomentum=1.0
 	PulseBoltMaxAccumulate=0.08
 	PulseBoltGrowthDelay=0.05
 	PulseBoltMaxSegments=10
-	PulseCompensatePing=False
+	PulseCompensatePing=True
 
 	ShockSelectTime=0.5
 	ShockDownTime=0.259259
@@ -299,6 +502,7 @@ defaultproperties
 	ShockProjectileHealth=30
 	ShockComboDamage=165
 	ShockComboHurtRadius=250
+	ShockComboRewindMax=0
 	ShockComboMomentum=1.0
 
 	BioSelectTime=0.488889
@@ -310,7 +514,7 @@ defaultproperties
 	BioAltMomentum=1.0
 	BioHurtRadiusBase=75
 	BioHurtRadiusMax=250
-	BioCompensatePing=False
+	BioCompensatePing=True
 
 	EnforcerSelectTime=0.777778
 	EnforcerDownTime=0.266667
@@ -345,25 +549,24 @@ defaultproperties
 	TranslocatorDownTime=0.212121
 	TranslocatorHealth=65.0
 	TranslocatorCompensatePing=False
-	DefaultWeaponClass=""
 
 	InvisibilityDuration=45
 
-	bEnablePingCompensation=False
+	ShieldBeltCharge=150
 
-	bEnableSubTickCompensation=False
+	ArmorCharge=100
+
+	ThighPadsCharge=50
+
+	HealthPackHealingAmount=20
+
+	bEnablePingCompensation=True
+
+	bEnableTrades=False
+	bEnableFireTimeOrder=False
+	PreciseRewindTimeMaxDeviationMs=60
 	
 	PingCompensationMax=200
 
 	bEnableAnimationAdaptiveHeadHitbox=False
-
-	bAdvancedSpawns=False
-	bSafeSpawns=False
-	DefaultSpawnWeight=2000
-	MinSpawnDistance=1200
-	MinSpawnZVariance=-190
-	SpawnRelevantDistance=4000
-	SpawnNearLastPenalty=1.500000
-	SpawnRecentPenalty=0.500000
-	SpawnLOSPenalty=2.000000
 }

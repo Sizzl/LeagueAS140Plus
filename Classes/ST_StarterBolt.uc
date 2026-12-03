@@ -4,14 +4,30 @@ var float OldError, NewError, StartError, AimError; //used for bot aiming
 var rotator AimRotation;
 var float AnimTime;
 
-// Count "shots" using this.
-var float ShootAccum;
-
 var float DamageCarry;
 var float DecalInterval;
 var float DecalMinInterval;
 
 var WeaponSettingsRepl WSettings;
+
+// Client: the player whose screen this is (IGPlus_SeenFromShooterEyes).
+var PlayerPawn IGPlus_LocalPlayer;
+var bool IGPlus_bLocalPlayerFound;
+
+// The last trace hit something (server and clients alike).
+var bool IGPlus_bOnTarget;
+
+// Server: hit messages for the beam's small damage pieces are added up
+// (IGPlus_BeamDamage, IGPlus_HitFeedback.IGPlus_BeamLead).
+var IGPlus_HitFeedback IGPlus_Fb;
+var float IGPlus_FbTick;   // this tick's length
+// A steady beam pays its damage in pieces of this much time, each with its hit
+// sound. Stock pays every 0.22 s, about 4.5 sounds a second, and a beam held
+// on a moving player sounded far sparser than the minigun's sound per bullet
+// (about 10 a second). Half the piece, same damage a second.
+const IGPLUS_BEAM_PIECE = 0.11;
+const IGPLUS_FB_SLACK = 2.0;    // a steady hit is PulseBoltDPS * IGPLUS_BEAM_PIECE, less up to 2 (CalcDamage pays even numbers)
+const IGPLUS_FB_MAXHOLD = 0.45; // a held piece waits for the beam's next hit on that player, no longer than this
 
 replication
 {
@@ -56,6 +72,9 @@ simulated function PostBeginPlay()
 	if (ROLE == ROLE_Authority)
 		ForEach AllActors(Class'IGPlus_WeaponImplementation', WImp)
 			break;		// Find master :D
+	if (ROLE == ROLE_Authority)
+		ForEach AllActors(Class'IGPlus_HitFeedback', IGPlus_Fb)
+			break;
 
 	GrowthDelay = WImp.WeaponSettings.PulseBoltGrowthDelay;
 	MaxSegments = WImp.WeaponSettings.PulseBoltMaxSegments;
@@ -68,14 +87,22 @@ simulated function Tick(float DeltaTime)
 	local float dAdjust;
 	local Bot MyBot;
 	local vector Origin;
+	local bbPlayer DemoP;
+	local vector DemoPos;
+	local rotator DemoView;
+	local float DemoEye;
+	local bool bDemoView;
+	local vector Anchor;
 
 	if (ROLE == ROLE_Authority)
 	{
-		ShootAccum -= DeltaTime;
-		while (ShootAccum <= 0.0)
-		{	// Handle stats this way.
-			ShootAccum += 0.05;		// TR 20 = 0.05s
-		}
+		// Sent to whoever gets its shooter (bPlayersAlwaysRelevant), not only to
+		// those who can see the gun: a beam fired from behind cover stays visible.
+		if (Instigator != None)
+			bAlwaysRelevant = Instigator.bAlwaysRelevant;
+
+		if (IGPlus_Fb != None)
+			IGPlus_Fb.IGPlus_BeamFlushHeld(Instigator, IGPLUS_FB_MAXHOLD);
 	}
 
 	AnimTime += DeltaTime;
@@ -91,8 +118,25 @@ simulated function Tick(float DeltaTime)
 	// orient with respect to instigator
 	if ( Instigator != None )
 	{
-		if ( (Level.NetMode == NM_Client) && (!Instigator.IsA('PlayerPawn') || (PlayerPawn(Instigator).Player == None)) )
+		DemoP = bbPlayer(Instigator);
+		if (DemoP != None && DemoP.IGPlus_SDIsServerDemoProxy() && DemoP.IGPlus_SDFollowingViewer() != None)
 		{
+			// Server demo playback, following the shooter: from the camera,
+			// with their exact view (AimRotation is coarse in a demo and the
+			// shooter's Location is not their own move timing).
+			DemoP.IGPlus_SDCameraNow(DemoPos, DemoView, DemoEye);
+			bDemoView = true;
+			SetRotation(DemoView);
+			DrawOffset = ((0.01 * class'PulseGun'.Default.PlayerViewOffset) >> DemoView);
+			DrawOffset += (DemoEye * vect(0,0,1));
+		}
+		else if ( (Level.NetMode == NM_Client) && (!Instigator.IsA('PlayerPawn') || (PlayerPawn(Instigator).Player == None)) )
+		{
+			// Server demo, someone else followed with Player View: the
+			// shooter is drawn where that player saw them, the beam too.
+			Anchor = Instigator.Location;
+			if (DemoP != None && DemoP.IGPlus_SDIsServerDemoProxy())
+				DemoP.IGPlus_SDDrawnLocation(Anchor);
 			SetRotation(AimRotation); 
 			Instigator.ViewRotation = AimRotation;
 			DrawOffset = ((0.01 * class'PulseGun'.Default.PlayerViewOffset) >> Rotation);
@@ -165,7 +209,10 @@ simulated function Tick(float DeltaTime)
 			}
 			DrawOffset = Instigator.Weapon.CalcDrawOffset();
 		}
-		GetAxes(Instigator.ViewRotation,X,Y,Z);
+		if (bDemoView)
+			GetAxes(DemoView,X,Y,Z);
+		else
+			GetAxes(Instigator.ViewRotation,X,Y,Z);
 
 		if ( bCenter )
 		{
@@ -180,19 +227,45 @@ simulated function Tick(float DeltaTime)
 			else
 				FireOffset.Y = -1 * Default.FireOffset.Y;
 		}
-		if (Instigator.IsA('PlayerPawn')) {
-			Origin = Instigator.Location + PlayerPawn(Instigator).EyeHeight * vect(0,0,1);
+		if (bDemoView) {
+			// The hand the gun is drawn with (the viewer's; stock PulseGun:
+			// hidden is the middle, left uses the left offset, everything
+			// else the right one).
+			if (DemoP.Handedness > 1.5) {
+				FireOffset.Z = Default.FireOffset.Z * 1.5;
+				FireOffset.Y = 0;
+			} else {
+				FireOffset.Z = Default.FireOffset.Z;
+				if (DemoP.Handedness > 0.5)
+					FireOffset.Y = Default.FireOffset.Y;
+				else
+					FireOffset.Y = -1 * Default.FireOffset.Y;
+			}
+			Origin = DemoPos + DemoEye * vect(0,0,1);
+			SetLocation(DemoPos + DrawOffset + FireOffset.X * X + FireOffset.Y * Y + FireOffset.Z * Z);
 		} else {
-			Origin = Instigator.Location + DrawOffset;
+			if (Anchor == vect(0,0,0))
+				Anchor = Instigator.Location;
+			if (Instigator.IsA('PlayerPawn')) {
+				Origin = Anchor + PlayerPawn(Instigator).EyeHeight * vect(0,0,1);
+			} else {
+				Origin = Anchor + DrawOffset;
+			}
+			SetLocation(Anchor + DrawOffset + FireOffset.X * X + FireOffset.Y * Y + FireOffset.Z * Z);
 		}
-		SetLocation(Instigator.Location + DrawOffset + FireOffset.X * X + FireOffset.Y * Y + FireOffset.Z * Z);
 	}
 	else {
 		GetAxes(Rotation,X,Y,Z);
 		Origin = Location;
 	}
 
-	TraceBeam(Origin, X, DeltaTime);
+	if (bDemoView) {
+		DemoP.IGPlus_SDTraceOthersBegin();
+		TraceBeam(Origin, X, DeltaTime);
+		DemoP.IGPlus_SDTraceOthersEnd();
+	} else {
+		TraceBeam(Origin, X, DeltaTime);
+	}
 }
 
 simulated function TraceBeam(vector Origin, vector X, float DeltaTime)
@@ -200,19 +273,40 @@ simulated function TraceBeam(vector Origin, vector X, float DeltaTime)
 	local actor HitActor;
 	local vector HitLocation, HitNormal, Momentum;
 	local int BeamLen;
-	local vector BeamDir;
+	local vector BeamJoin, BeamEnd;
+	local PBolt Last;
+	local bool bHit;
+	local float Reach;
 
+	IGPlus_FbTick = DeltaTime;
 	CheckBeam(X, DeltaTime); // potentially lengthens the beam
 
 	BeamLen = BeamLength();
 
+	// The hit is traced from the eyes, but the beam is drawn and trimmed
+	// (CutDownBeam) from the gun in front of them. Trace as far as the drawn
+	// beam reaches. Without the gun's lead, a target just past a whole number
+	// of segments from the eyes was hit, trimmed one segment short, missed and
+	// hit again after the regrow: a small hit and a hit sound on every tick.
+	Reach = BeamLen * BeamSize + VSize(Location - Origin);
+	// While the beam is on something, look one segment past its end. A target
+	// backing off steps past the end of the trimmed beam every BeamSize, and
+	// the beam used to miss until the next segment had grown: a payout hit and
+	// a catch-up hit each time, two hit sounds a tick apart. The next segment
+	// still grows at its usual rate (CutDownBeam), and a beam that is on
+	// nothing reaches no further than before.
+	if (IGPlus_bOnTarget && BeamLen < MaxSegments)
+		Reach += BeamSize;
+
 	if (GetWeaponSettings().PulseCompensatePing) {
-		HitActor = Instigator.TraceShot(HitLocation, HitNormal, Origin + BeamLen * BeamSize * X, Origin);
-		if (HitActor == None) {
-			HitActor = Trace(HitLocation, HitNormal, Origin + BeamLen * BeamSize * X, Origin, true);
+		HitActor = Instigator.TraceShot(HitLocation, HitNormal, Origin + Reach * X, Origin);
+		// Clients only, for the beam's look: TraceShot does not run on other players there.
+		// The server hits only where the shooter saw the target, not its live spot too.
+		if (HitActor == None && Level.NetMode == NM_Client) {
+			HitActor = Trace(HitLocation, HitNormal, Origin + Reach * X, Origin, true);
 		}
 	} else {
-		HitActor = Trace(HitLocation, HitNormal, Origin + BeamLen * BeamSize * X, Origin, true);
+		HitActor = Trace(HitLocation, HitNormal, Origin + Reach * X, Origin, true);
 	}
 	
 	if ( (HitActor != None)    && (HitActor != Instigator) && (HitActor.bProjTarget || (HitActor == Level) || (HitActor.bBlockActors && HitActor.bBlockPlayers)) )
@@ -229,12 +323,12 @@ simulated function TraceBeam(vector Origin, vector X, float DeltaTime)
 					Momentum = vect(0,0,0);
 				else
 					Momentum = MomentumTransfer * X * AccumulatedDamage;
-				HitActor.TakeDamage(
+				IGPlus_BeamDamage(
+					HitActor,
 					CalcDamage(WImp.WeaponSettings.PulseBoltDPS * AccumulatedDamage),
-					instigator,
 					HitLocation,
 					WImp.WeaponSettings.PulseBoltMomentum * Momentum,
-					MyDamageType);
+					false);
 				AccumulatedDamage = 0;
 			}
 			else if ( DamagedActor != HitActor )
@@ -243,18 +337,18 @@ simulated function TraceBeam(vector Origin, vector X, float DeltaTime)
 					Momentum = vect(0,0,0);
 				else
 					Momentum = MomentumTransfer * X * AccumulatedDamage;
-				DamagedActor.TakeDamage(
+				IGPlus_BeamDamage(
+					DamagedActor,
 					CalcDamage(WImp.WeaponSettings.PulseBoltDPS * AccumulatedDamage),
-					instigator,
 					HitLocation,
 					WImp.WeaponSettings.PulseBoltMomentum * Momentum,
-					MyDamageType);
+					false);
 				AccumulatedDamage = 0;
 			}
 			LastHitTime = Level.TimeSeconds;
 			DamagedActor = HitActor;
 			AccumulatedDamage += DeltaTime;
-			if ( AccumulatedDamage > 0.22 )
+			if ( AccumulatedDamage > IGPLUS_BEAM_PIECE )
 			{
 				if ( DamagedActor.IsA('Carcass') && (FRand() < 0.09) )
 					AccumulatedDamage = 35/damage;
@@ -262,12 +356,12 @@ simulated function TraceBeam(vector Origin, vector X, float DeltaTime)
 					Momentum = vect(0,0,0);
 				else
 					Momentum = MomentumTransfer * X * AccumulatedDamage;
-				DamagedActor.TakeDamage(
+				IGPlus_BeamDamage(
+					DamagedActor,
 					CalcDamage(WImp.WeaponSettings.PulseBoltDPS * AccumulatedDamage),
-					instigator,
 					HitLocation,
 					WImp.WeaponSettings.PulseBoltMomentum * Momentum,
-					MyDamageType);
+					true);
 				AccumulatedDamage = 0;
 			}
 		}
@@ -294,7 +388,7 @@ simulated function TraceBeam(vector Origin, vector X, float DeltaTime)
 			}
 		}
 
-		CutDownBeam(HitLocation); // potentially shortens beam
+		bHit = true;
 	} else {
 		HitLocation = Location + BeamLen * BeamSize * X;
 
@@ -304,12 +398,12 @@ simulated function TraceBeam(vector Origin, vector X, float DeltaTime)
 			else
 				Momentum = MomentumTransfer * X * AccumulatedDamage;
 
-			DamagedActor.TakeDamage(
+			IGPlus_BeamDamage(
+				DamagedActor,
 				CalcDamage(WImp.WeaponSettings.PulseBoltDPS * AccumulatedDamage),
-				instigator,
 				DamagedActor.Location - X * 1.2 * DamagedActor.CollisionRadius,
 				WImp.WeaponSettings.PulseBoltMomentum * Momentum,
-				MyDamageType);
+				false);
 			AccumulatedDamage = 0;
 			DamagedActor = None;
 		}
@@ -324,14 +418,164 @@ simulated function TraceBeam(vector Origin, vector X, float DeltaTime)
 			}
 			else
 				WallEffect.SetLocation(HitLocation - 4 * X);
+		} else if (WallEffect != None) {
+			// Nothing hit and not at full length yet: no end effect, as in stock.
+			// Without this the hit ball stayed on the wall until the beam had
+			// grown back to full length.
+			WallEffect.Destroy();
+			WallEffect = None;
 		}
 	}
 
 	// reposition beam
-	BeamDir = Normal(HitLocation - Location);
-	SetRotation(rotator(BeamDir));
-	if (PlasmaBeam != none)
-		PlasmaBeam.UpdateBeam(self, BeamDir, 0.0);
+	// Drawing only, the hit stays on the eye line. The gun sits below the eyes,
+	// so where the straight line from the gun to the end would cut through a
+	// floor or wall that the eye line clears:
+	// - seen from the shooter's eyes, the beam runs straight to the furthest
+	//   point on the eye line the gun can see (IGPlus_BendPoint) and on to the
+	//   end from there. That bend can't be seen from the eyes.
+	// - watching someone else, the beam starts a little higher, between the
+	//   gun and the eyes, just enough to clear it (IGPlus_RaisedStart).
+	// Barely blocked, it barely bends or rises.
+	BeamEnd = HitLocation;
+	BeamJoin = HitLocation;
+	if (Level.NetMode != NM_DedicatedServer) {
+		if (bHit == false)
+			BeamEnd = Origin + BeamLen * BeamSize * X; // the beam's own length along the eye line
+		BeamJoin = BeamEnd;
+		if (PlasmaBeam != None && FastTrace(BeamEnd - 4 * Normal(BeamEnd - Location), Location) == false) {
+			if (IGPlus_SeenFromShooterEyes())
+				BeamJoin = IGPlus_BendPoint(Origin, X, BeamEnd);
+			else
+				SetLocation(IGPlus_RaisedStart(Origin, BeamEnd)); // Tick puts it back at the gun
+		}
+	}
+	// The gun sits ahead of, beside and below the eyes. A hit closer than one
+	// segment along the eye line is beside or behind the gun, and a beam aimed
+	// at it swung far off the view (straight up when touching a player). Aim
+	// no closer than one segment out: the look of a one-segment beam that hits
+	// nothing, and of stock, which draws along the view.
+	if (((BeamJoin - Origin) dot X) < BeamSize)
+		SetRotation(rotator(Origin + BeamSize * X - Location));
+	else
+		SetRotation(rotator(BeamJoin - Location));
+	IGPlus_bOnTarget = bHit;
+	if (bHit)
+		CutDownBeam(VSize(BeamJoin - Location) + VSize(HitLocation - BeamJoin)); // potentially shortens beam
+	if (ST_PBolt(PlasmaBeam) != none)
+		ST_PBolt(PlasmaBeam).IGPlus_AimBeam(self, BeamJoin, BeamEnd);
+
+	// Nothing hit: the cap sits at the end of the last segment.
+	if (bHit == false && BeamLen == MaxSegments && WallEffect != None && Level.NetMode != NM_DedicatedServer) {
+		Last = self;
+		while (Last.PlasmaBeam != None)
+			Last = Last.PlasmaBeam;
+		WallEffect.SetLocation(Last.Location + (BeamSize - 4) * vector(Last.Rotation));
+	}
+}
+
+// Client: is this screen looking out of the shooter's eyes (its own, or
+// someone watching through them in first person)?
+simulated function bool IGPlus_SeenFromShooterEyes() {
+	local PlayerPawn P;
+
+	if (IGPlus_bLocalPlayerFound == false) {
+		IGPlus_bLocalPlayerFound = true;
+		foreach AllActors(class'PlayerPawn', P)
+			if (Viewport(P.Player) != None) {
+				IGPlus_LocalPlayer = P;
+				break;
+			}
+	}
+	P = IGPlus_LocalPlayer;
+	if (P == None || P.bBehindView)
+		return false;
+	return P.ViewTarget == Instigator || (P == Instigator && P.ViewTarget == None);
+}
+
+// The lowest start between the gun (Location) and the eyes (Origin) from
+// which a straight line to End is clear. From the eyes it always is: the hit
+// was traced from there.
+simulated function vector IGPlus_RaisedStart(vector Origin, vector End) {
+	local float Lo, Hi, Mid;
+	local vector S;
+	local int i;
+
+	Lo = 0.0;
+	Hi = 1.0;
+	for (i = 0; i < 6; i++) {
+		Mid = 0.5 * (Lo + Hi);
+		S = Location + Mid * (Origin - Location);
+		if (FastTrace(End - 4 * Normal(End - S), S))
+			Hi = Mid;
+		else
+			Lo = Mid;
+	}
+	return Location + Hi * (Origin - Location);
+}
+
+// The furthest point on the eye line, between one segment from the gun
+// (Location) and End, that the gun reaches in a clear straight line.
+simulated function vector IGPlus_BendPoint(vector Origin, vector X, vector End) {
+	local vector D;
+	local float B, Disc, Lo, Hi, Mid;
+	local int i;
+
+	D = Origin - Location;
+	B = D dot X;
+	Disc = B * B - (D dot D) + BeamSize * BeamSize;
+	if (Disc < 0.0)
+		return End;
+	Lo = Sqrt(Disc) - B;
+	Hi = (End - Origin) dot X;
+	if (Lo <= 0.0 || Lo >= Hi)
+		return End;
+	for (i = 0; i < 8; i++) {
+		Mid = 0.5 * (Lo + Hi);
+		if (FastTrace(Origin + Mid * X, Location))
+			Lo = Mid;
+		else
+			Hi = Mid;
+	}
+	return Origin + Lo * X;
+}
+
+// Server. Deals one piece of the beam's damage. The damage call is the same as
+// before. What changes is the hit message. A steady beam's own hit (bSteady)
+// sends it at once, as before. So does a piece that the beam's time off the
+// player has paid for: one pass across a player, or the start of a steady beam,
+// sounds right away. Any other piece is small and comes faster than a steady
+// beam's hits: it is held, and the message goes out, with the sum, once the
+// held damage reaches a steady beam's hit (IGPlus_HitFeedback.IGPlus_BeamLead).
+function IGPlus_BeamDamage(Actor Victim, int Dmg, vector HitLoc, vector Mom, bool bSteady) {
+	local Pawn P;
+	local bool bSend;
+
+	P = Pawn(Victim);
+	if (IGPlus_Fb == None || P == None) {
+		Victim.TakeDamage(Dmg, Instigator, HitLoc, Mom, MyDamageType);
+		return;
+	}
+	// DamagedActor is None only for the piece dealt on reaching a target. A
+	// steady beam's time between hits is IGPLUS_BEAM_PIECE and up to a tick.
+	bSend = IGPlus_Fb.IGPlus_BeamLead(
+		Instigator, P,
+		DamagedActor == None,
+		bSteady,
+		Dmg,
+		FMax(2.0, WImp.WeaponSettings.PulseBoltDPS * IGPLUS_BEAM_PIECE - IGPLUS_FB_SLACK),
+		IGPLUS_BEAM_PIECE + IGPlus_FbTick);
+
+	IGPlus_Fb.IGPlus_BeamMark(Instigator, P, bSend);
+	Victim.TakeDamage(Dmg, Instigator, HitLoc, Mom, MyDamageType);
+	IGPlus_Fb.IGPlus_BeamUnmark();
+}
+
+// The beam ended: what is still held goes out now.
+simulated function Destroyed() {
+	if (Role == ROLE_Authority && IGPlus_Fb != None)
+		IGPlus_Fb.IGPlus_BeamFlushHeld(Instigator, -1.0);
+	Super.Destroyed();
 }
 
 simulated function int BeamLength() {
@@ -364,18 +608,19 @@ simulated function int CalcDamage(float Damage) {
 	return Result;
 }
 
-simulated function CutDownBeam(vector HitLocation) {
+simulated function CutDownBeam(float Length) {
 	local PBolt Beam;
-	local float Length;
 
-	Length = VSize(HitLocation - Location);
 	Beam = self;
 
 	while (Beam.PlasmaBeam != none && Length >= BeamSize) {
 		Length -= BeamSize;
 		Beam = Beam.PlasmaBeam;
 	}
-	ST_PBolt(Beam).GrowthAccumulator = 0.0;
+	// A hit past the end of the last segment (TraceBeam looks one segment
+	// ahead): that segment keeps growing.
+	if (Beam.PlasmaBeam != none || Length < BeamSize)
+		ST_PBolt(Beam).GrowthAccumulator = 0.0;
 
 	if (Beam.PlasmaBeam != none) {
 		Beam.PlasmaBeam.Destroy();

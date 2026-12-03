@@ -1,12 +1,7 @@
-class ServerSettings extends Object
+﻿class ServerSettings extends Object
 	config(InstaGibPlus)
 	perobjectconfig;
 
-var config float HeadshotDamage;
-var config float SniperSpeed;
-var config float SniperDamagePri;
-
-var config bool SetPendingWeapon;
 var config bool NNAnnouncer;
 
 // Enable or disable.
@@ -27,9 +22,7 @@ var config bool bUseClickboard;	// Use clickboard in Tournament Mode or not
 var config int MinClientRate;		// Minimum allowed client rate.
 var config int MaxClientRate;     // Maximum allowed client rate.
 var config bool bAdvancedTeamSay;	// Enable or disable Advanced TeamSay.
-var config byte ForceSettingsLevel;	// 0 = off, 1 = PostNetBeginPlay, 2 = SpawnNotify, 3 = Intervalled
 var config bool bWarmup;		// Enable or disable warmup. (bTournament only)
-var config int WarmupTimeLimit; // Warmup lasts at most this long
 var config bool bCoaches;		// Enable or disable coaching. (bTournament only)
 var config bool bAutoPause;		// Enable or disable autopause. (bTournament only)
 var config int PauseTotalTime;	// Total amount of Seconds a team may pause a game.
@@ -41,14 +34,14 @@ var config bool bDelayedPickupSpawn;	// Enable or disable delayed first pickup s
 var config bool bUseFastWeaponSwitch;
 var config bool bTellSpectators;	// Enable or disable telling spectators of reason for kicks.
 var config string PlayerPacks[8];	// Config list of supported player packs
-var config int DefaultHitSound, DefaultTeamHitSound;
-var config bool bForceDefaultHitSounds;
-var config int TeleRadius;
 var config int ThrowVelocity;	// How far a player can throw weapons
+var config float ThrowPickupDelay;	// Seconds before a thrower can take their weapon back
 var config bool  bForceDemo;		// Forces clients to do demos.
+var config bool  bAutoDebugData;	// Players run enableDebugData 1 for every match, like bForceDemo for demos.
 var config bool  bRestrictTrading;
 var config float MaxTradeTimeMargin; // Only relevant when bRestrictTrading is true
 var config float TradePingMargin;
+var config bool  bEnableAllWeaponTrades; // trades for the deterministic weapons too
 var config float KillCamDelay;
 var config float KillCamDuration;
 var config bool  bJumpingPreservesMomentum;
@@ -62,26 +55,37 @@ var config int   BrightskinMode; //0=None,1=Unlit
 var config float PlayerScale;
 var config bool  bAlwaysRenderFlagCarrier;
 var config bool  bAlwaysRenderDroppedFlags;
-var config int   MaxPosError;
 var config int   MaxHitError;
 var config float MaxJitterTime;
 var config float WarpFixDelay;
 var config float FireTimeout;
+var config float DetFireClockMargin;
+var config bool  bEnablePredictedSwitching;
+var config bool  bEnablePredictedTranslocation;
+var config bool  bEnablePredictedSelfKnockback;
+var config bool  bEnablePushSafeAim;
+var config bool  bEnableDeterministicTranslocator;
+var config bool  bEnablePredictedDiscBoost;
 var config float MinNetUpdateRate;
 var config float MaxNetUpdateRate;
 var config bool  bEnableInputReplication;
-var config bool  bEnableServerExtrapolation;
-var config bool  bEnableServerPacketReordering;
-var config bool  bEnableLoosePositionCheck;
 var config bool  bPlayersAlwaysRelevant;
 var config bool  bEnablePingCompensatedSpawn;
-var config bool  bEnableJitterBounding;
 var config bool  bEnableWarpFix;
+var config bool  bEnableAdaptiveBuffering;
+var config bool  bEnableTickInterpolation;
+var config int   AdaptiveBufferingMax; // ms
 var config bool  bEnableCarcassCollision;
 var config bool  ShowTouchedPackage;
-var config bool  bEnableDamageDebugMode;
-var config bool  bEnableDamageDebugConsoleMessages;
 var config bool  bEnableHitboxDebugMode;
+
+enum EJitterBoundingMode {
+	JB_None,
+	JB_CarrierOnly,
+	JB_All
+};
+
+var config EJitterBoundingMode JitterBoundingMode;
 
 enum EHitFeedbackMode {
 	HFM_Disabled,
@@ -90,6 +94,15 @@ enum EHitFeedbackMode {
 };
 
 var config EHitFeedbackMode HitFeedbackMode;
+
+enum EShowDamageNumberMode {
+	DMG_Disabled,
+	DMG_SpecOnly,
+	DMG_AlwaysHUD,
+	DMG_AlwaysHUDConsole
+};
+
+var config EShowDamageNumberMode ShowDamageNumberMode;
 
 //Add the maplist where kickers will work using normal network
 var config array<string> ExcludeMapsForKickers;
@@ -101,6 +114,38 @@ struct ForceSettingsEntry{
 };
 var config array<ForceSettingsEntry> ForcedSettings;
 
+// Predicted switching is built on the ServerMove path.
+function bool PredictedSwitchingActive() {
+	return bEnablePredictedSwitching && !bEnableInputReplication;
+}
+
+// Both also need ping compensation for their weapon (checked at use).
+function bool PredictedTranslocationActive() {
+	return bEnablePredictedTranslocation && !bEnableInputReplication;
+}
+
+function bool PredictedSelfKnockbackActive() {
+	return bEnablePredictedSelfKnockback && !bEnableInputReplication;
+}
+
+function bool PushSafeAimActive() {
+	return bEnablePushSafeAim && !bEnableInputReplication;
+}
+
+function bool DeterministicTranslocatorActive() {
+	return bEnableDeterministicTranslocator && !bEnableInputReplication;
+}
+
+// Tick Interpolation uses the ServerMove path and has its own drawing.
+function bool TickInterpolationActive() {
+	return bEnableTickInterpolation && !bEnableInputReplication;
+}
+
+// Adaptive Buffering is built on the ServerMove path.
+function bool AdaptiveBufferingActive() {
+	return bEnableAdaptiveBuffering && !bEnableInputReplication;
+}
+
 function DumpSetting(PlayerPawn P, string S) {
 	P.ClientMessage(S$"="$GetPropertyText(S));
 }
@@ -111,11 +156,23 @@ function DumpServerSettings(PlayerPawn P) {
 	DumpSetting(P, "PauseTotalTime");
 	DumpSetting(P, "PauseTime");
 	DumpSetting(P, "bForceDemo");
+	DumpSetting(P, "bAutoDebugData");
 	DumpSetting(P, "bRestrictTrading");
 	DumpSetting(P, "MaxTradeTimeMargin");
 	DumpSetting(P, "TradePingMargin");
+	DumpSetting(P, "bEnableAllWeaponTrades");
 	DumpSetting(P, "KillCamDelay");
 	DumpSetting(P, "KillCamDuration");
+	DumpSetting(P, "bWarmup");
+	DumpSetting(P, "bCoaches");
+	DumpSetting(P, "Timeouts");
+	DumpSetting(P, "bFastTeams");
+	DumpSetting(P, "bUseClickboard");
+	DumpSetting(P, "bAdvancedTeamSay");
+	DumpSetting(P, "bAllowMultiWeapon");
+	DumpSetting(P, "bDelayedPickupSpawn");
+	DumpSetting(P, "bUseFastWeaponSwitch");
+	DumpSetting(P, "bTellSpectators");
 	DumpSetting(P, "bJumpingPreservesMomentum");
 	DumpSetting(P, "bOldLandingMomentum");
 	DumpSetting(P, "bEnableSingleButtonDodge");
@@ -127,33 +184,37 @@ function DumpServerSettings(PlayerPawn P) {
 	DumpSetting(P, "PlayerScale");
 	DumpSetting(P, "bAlwaysRenderFlagCarrier");
 	DumpSetting(P, "bAlwaysRenderDroppedFlags");
-	DumpSetting(P, "MaxPosError");
 	DumpSetting(P, "MaxHitError");
 	DumpSetting(P, "MaxJitterTime");
 	DumpSetting(P, "WarpFixDelay");
 	DumpSetting(P, "FireTimeout");
+	DumpSetting(P, "DetFireClockMargin");
+	DumpSetting(P, "bEnablePredictedSwitching");
+	DumpSetting(P, "bEnablePredictedTranslocation");
+	DumpSetting(P, "bEnablePredictedSelfKnockback");
+	DumpSetting(P, "bEnablePushSafeAim");
+	DumpSetting(P, "bEnableDeterministicTranslocator");
+	DumpSetting(P, "bEnablePredictedDiscBoost");
 	DumpSetting(P, "MinNetUpdateRate");
 	DumpSetting(P, "MaxNetUpdateRate");
 	DumpSetting(P, "bEnableInputReplication");
-	DumpSetting(P, "bEnableServerExtrapolation");
-	DumpSetting(P, "bEnableServerPacketReordering");
-	DumpSetting(P, "bEnableLoosePositionCheck");
 	DumpSetting(P, "bPlayersAlwaysRelevant");
 	DumpSetting(P, "bEnablePingCompensatedSpawn");
-	DumpSetting(P, "bEnableJitterBounding");
+	DumpSetting(P, "JitterBoundingMode");
 	DumpSetting(P, "bEnableWarpFix");
+	DumpSetting(P, "bEnableAdaptiveBuffering");
+	DumpSetting(P, "bEnableTickInterpolation");
+	DumpSetting(P, "AdaptiveBufferingMax");
+	DumpSetting(P, "MinClientRate");
+	DumpSetting(P, "MaxClientRate");
 	DumpSetting(P, "ShowTouchedPackage");
 	DumpSetting(P, "HitFeedbackMode");
-	DumpSetting(P, "bEnableDamageDebugMode");
-	DumpSetting(P, "bEnableDamageDebugConsoleMessages");
+	DumpSetting(P, "ShowDamageNumberMode");
 	DumpSetting(P, "bEnableHitboxDebugMode");	
 }
 
 defaultproperties
 {
-	SniperDamagePri=60
-	HeadshotDamage=100
-	SniperSpeed=1.0
 	bUTPureEnabled=True
 	Advertise=1
 	AdvertiseMsg=1
@@ -168,28 +229,32 @@ defaultproperties
 	MinClientRate=10000
 	MaxClientRate=25000
 	bAdvancedTeamSay=True
-	ForceSettingsLevel=2
 	bWarmup=True
 	ForceModels=1
 	ImprovedHUD=1
 	bDelayedPickupSpawn=False
 	bUseFastWeaponSwitch=False
-	DefaultHitSound=2
-	DefaultTeamHitSound=3
-	TeleRadius=210
 	ThrowVelocity=750
+	ThrowPickupDelay=1.5
 	NNAnnouncer=True
-	MaxPosError=1000
 	MaxHitError=10000
 	MaxJitterTime=0.1
 	WarpFixDelay=0.25
 	FireTimeout=0.1
+	DetFireClockMargin=0.5
+	bEnablePredictedSwitching=True
+	bEnablePredictedTranslocation=True
+	bEnablePredictedSelfKnockback=True
+	bEnablePushSafeAim=True
+	bEnableDeterministicTranslocator=True
+	bEnablePredictedDiscBoost=True
 	MinNetUpdateRate=60.0
 	MaxNetUpdateRate=200.0
 	ShowTouchedPackage=False
 	bRestrictTrading=True
 	MaxTradeTimeMargin=0.1
 	TradePingMargin=0.5
+	bEnableAllWeaponTrades=False
 	KillCamDelay=0.0
 	KillCamDuration=2.0
 	bJumpingPreservesMomentum=False
@@ -204,16 +269,15 @@ defaultproperties
 	bEnableInputReplication=False
 	bAlwaysRenderFlagCarrier=False
 	bAlwaysRenderDroppedFlags=False
-	bEnableServerExtrapolation=False
-	bEnableServerPacketReordering=False
-	bEnableLoosePositionCheck=False
 	bPlayersAlwaysRelevant=True
 	bEnablePingCompensatedSpawn=True
-	bEnableJitterBounding=False
-	bEnableWarpFix=True
+	JitterBoundingMode=JB_None
+	bEnableWarpFix=False
+	bEnableAdaptiveBuffering=False
+	bEnableTickInterpolation=False
+	AdaptiveBufferingMax=100
 	bEnableCarcassCollision=True
 	HitFeedbackMode=HFM_Always
-	bEnableDamageDebugMode=False
-	bEnableDamageDebugConsoleMessages=False
+	ShowDamageNumberMode=DMG_Disabled
 	bEnableHitboxDebugMode=False
 }

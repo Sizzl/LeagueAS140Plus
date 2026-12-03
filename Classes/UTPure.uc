@@ -6,21 +6,17 @@ var ModifyLoginHandler NextMLH;			// Link list of handlers
 // Nice variables.
 var float zzTeamChangeTime;			// This would be to Prevent Team Change Spamming
 var bool zzbWarmupPlayers;			// Do we have any players warming up?
+var bool IGPlus_bDetSummariesDone;	// the [DET-SUMMARY] lines of this match are written
 var DeathMatchPlus zzDMP;			// A place to store the Game Object.
 var string BADminText;				// Text to give players that want admin commands without being admin.
 var bool bDidEndWarn;				// True if screenshot warning has been sent to players.
 var bool bDidShot;
 var float EndWarnDelay;
 
-// Pause control (for Event PlayerCalcView)
-var bool	zzbPaused;			// Game has been paused at one time.
-var float	zzPauseCountdown;		// Give 120 seconds of "ignore FT"
 var name zzDefaultWeapons[8];
-var string zzDefaultPackages[8];
 
 // Auto Pause Handler
 var PureAutoPause zzAutoPauser;
-var IGPlus_HitFeedback MutHitFeedback;
 
 //Add the maplist where kickers will work using normal network
 var bool bExludeKickers;
@@ -40,8 +36,30 @@ var IGPlus_WeaponImplementation WImp;
 var bool bWImpSearched;
 
 var bool bCompensationIsActive;
+// Fire order inside one tick: the players whose rifle or sniper shot waits
+// for the end of this tick's packets (bbPlayer.IGPlus_QueueShot).
+var bbPlayer IGPlus_ShotQueue[32];
+var int IGPlus_ShotQueueNum;
+var bool IGPlus_bShotFlush;
+// The engine tells us when a tick's packets are read (bbPlayer.CheckClientError,
+// 469 servers). Without that, shots are traced as they arrive.
+var bool IGPlus_bShotOrderReady;
+// Tick Interpolation: every server tick has a number. A player's snapshots
+// and the updates sent to the clients carry it.
+var int IGPlus_GlobalTick;
+const IGPLUS_FIRE_ORDER_MARGIN = 0.002; // shots fired closer together than this keep the order they arrived in
 
 var ST_ProjectileDummy ProjDummies;
+// The engine spawns a DemoRecSpectator for every server demo and never
+// destroys it. A leftover one still gets every broadcast and writes it into
+// the next demo on the same map, so the kill feed and chat showed once per
+// demo recorded so far. Tick keeps only the newest.
+var DemoRecSpectator IGPlus_DemoRecSpec;
+var class<LocalMessage> IGPlus_DemoLastMsg;	// last IGPlus_DemoGlobalMessage, to send it once
+var int IGPlus_DemoLastSw;
+var PlayerReplicationInfo IGPlus_DemoLastPRI1, IGPlus_DemoLastPRI2;
+var float IGPlus_DemoLastTime;
+var ST_MoverDummy MoverDummies;
 
 replication
 {
@@ -99,6 +117,41 @@ function IGPlus_WeaponImplementation GetWeaponImpl() {
 	return WImp;
 }
 
+// The ini section this match's weapon settings come from, "" without a
+// weapon mutator.
+function string IGPlus_WeaponSettingsName() {
+	local IGPlus_WeaponImplementation W;
+
+	W = GetWeaponImpl();
+	if (W == none || W.WeaponSettings == none)
+		return "";
+	return string(W.WeaponSettings.Name);
+}
+
+// What the players get as their damage number mode. NextIG shows none,
+// whatever the server setting says: every hit there is a kill.
+function int IGPlus_DamageNumberMode() {
+	if (IGPlus_WeaponSettingsMode() == 1)
+		return 0;
+	return int(Settings.ShowDamageNumberMode);
+}
+
+// Which weapon mutator runs, for the menu's Weapon tab: 0 every weapon
+// (ST_Mutator or none), 1 NextIG, 2 NextSA, 3 NextSDOM.
+function byte IGPlus_WeaponSettingsMode() {
+	local Mutator M;
+
+	for (M = Level.Game.BaseMutator; M != none; M = M.NextMutator) {
+		if (NextIG(M) != none)
+			return 1;
+		if (NextSA(M) != none)
+			return 2;
+		if (NextSDOM(M) != none)
+			return 3;
+	}
+	return 0;
+}
+
 function string GetAllOptions() {
 	local string O;
 	local int Pos;
@@ -134,12 +187,24 @@ function PostBeginPlay()
 	local int XC_Version;
 	local string MapName;
 	local class<Info> VersionInfoClass;
+	local IGPlus_WeaponImplementation WImpEarly;
+	local IGPlus_HitFeedback MutHitFeedback;
 
 	Super.PostBeginPlay();
 
-	InitializeSettings();
+	// Server time for server demos (bbPlayer playback history).
+	if (Level.NetMode == NM_DedicatedServer || Level.NetMode == NM_ListenServer)
+		Spawn(class'IGPlus_DemoClock');
 
-	VersionInfoClass = class<Info>(DynamicLoadObject(class'StringUtils'.static.GetPackage()$".VersionInfo", class'class', true));
+	InitializeSettings();
+	// The weapon settings may have loaded before ours (ST_Mutator.PreBeginPlay):
+	// the locks of Tick Interpolation need ours (WeaponSettingsRepl.IGPlus_ApplyTickInterpLocks).
+	// Not GetWeaponImpl, which would remember a weapon implementation not spawned yet.
+	foreach AllActors(class'IGPlus_WeaponImplementation', WImpEarly)
+		if (WImpEarly.WeaponSettings != None && WImpEarly.WSettingsRepl != None)
+			WImpEarly.WSettingsRepl.InitFromWeaponSettings(WImpEarly.WeaponSettings);
+
+	VersionInfoClass =class<Info>(DynamicLoadObject(class'StringUtils'.static.GetPackage()$".VersionInfo", class'class', true));
 	VersionInfo = Spawn(VersionInfoClass);
 
 	xxLog("");
@@ -268,6 +333,19 @@ function PostBeginPlay()
 
 	ReplaceKickers();
 	ReplaceSwJumpPads();
+	RegisterMovers();
+}
+
+function RegisterMovers() {
+	local Mover M;
+	local ST_MoverDummy MD;
+
+	foreach AllActors(class'Mover', M) {
+		MD = Spawn(class'ST_MoverDummy');
+		MD.Actual = M;
+		MD.Next = MoverDummies;
+		MoverDummies = MD;
+	}
 }
 
 function ReplaceKickers() {
@@ -391,31 +469,113 @@ function xxReplaceTeamInfo()
 }
 
 // TICK!!! And it's not the bug kind. Sorta :/
+function bool IGPlus_QueueShooter(bbPlayer P) {
+	if (IGPlus_bShotFlush || IGPlus_ShotQueueNum >= arraycount(IGPlus_ShotQueue))
+		return false;
+	IGPlus_ShotQueue[IGPlus_ShotQueueNum++] = P;
+	return true;
+}
+
+// Adaptive Buffering: every player's kept moves that are due run now, before
+// the tick's shots (bbPlayer.CheckClientError). The others are marked, so
+// their own turn does not run them again.
+function IGPlus_ABPlayoutAll(bbPlayer First) {
+	local Pawn P, Next;
+	local bbPlayer BP;
+
+	for (P = Level.PawnList; P != None; P = Next) {
+		Next = P.nextPawn;
+		BP = bbPlayer(P);
+		if (BP == None || BP.bDeleteMe)
+			continue;
+		if (BP != First)
+			BP.IGPlus_bABPlayoutRan = true;
+		BP.IGPlus_ABPlayout();
+	}
+}
+
+// Run the shots that waited, the one fired first first. Two shots that
+// arrive in the same tick used to run in the order their packets were read,
+// so the later click could win. A shooter killed by an earlier shot of the
+// batch loses his own (bbPlayer.IGPlus_RunPendingShot).
+function IGPlus_FlushShots() {
+	local int i, j, Num;
+	local bbPlayer P;
+	local int Arrived[32];
+	local int k;
+	local string S;
+
+	if (IGPlus_ShotQueueNum == 0 || IGPlus_bShotFlush)
+		return;
+	IGPlus_bShotFlush = true;
+	Num = IGPlus_ShotQueueNum;
+	if (Num > 1) {
+		for (i = 0; i < Num; i++)
+			Arrived[i] = i;
+		// Insertion sort: a shot moves ahead of the one before it only when
+		// it was fired earlier by more than the margin.
+		for (i = 1; i < Num; i++) {
+			j = i;
+			while (j > 0 && IGPlus_ShotQueue[j] != None && IGPlus_ShotQueue[j - 1] != None
+				&& class'bbPlayer'.static.IGPlus_ShotRunsFirst(IGPlus_ShotQueue[j].IGPlus_PendShotAgo,
+					IGPlus_ShotQueue[j - 1].IGPlus_PendShotAgo, IGPLUS_FIRE_ORDER_MARGIN * Level.TimeDilation)) {
+				P = IGPlus_ShotQueue[j];
+				IGPlus_ShotQueue[j] = IGPlus_ShotQueue[j - 1];
+				IGPlus_ShotQueue[j - 1] = P;
+				k = Arrived[j];
+				Arrived[j] = Arrived[j - 1];
+				Arrived[j - 1] = k;
+				j--;
+			}
+		}
+		for (i = 0; i < Num; i++) {
+			if (IGPlus_ShotQueue[i] == None)
+				continue;
+			IGPlus_ShotQueue[i].IGPlus_StatFireShared++;
+			if (Arrived[i] != i)
+				IGPlus_ShotQueue[i].IGPlus_StatFireMoved++;
+			// One line for the tick: who fired how long ago by our reckoning,
+			// in the order the shots run. arrived is the place its packet had.
+			if (i < 4 && IGPlus_ShotQueue[i].PlayerReplicationInfo != None)
+				S = S@IGPlus_ShotQueue[i].PlayerReplicationInfo.PlayerName
+					@"agoMs="$class'bbPlayer'.static.IGPlus_Fmt1(1000.0 * IGPlus_ShotQueue[i].IGPlus_PendShotAgo / Level.TimeDilation)
+					@"arrived="$(Arrived[i] + 1);
+		}
+		if (IGPlus_ShotQueue[0] != None)
+			IGPlus_ShotQueue[0].IGPlus_EventLog("[FIRE-ORDER] tick="$IGPlus_GlobalTick@"shots="$Num@"ran:"$S);
+	}
+	for (i = 0; i < Num; i++) {
+		P = IGPlus_ShotQueue[i];
+		IGPlus_ShotQueue[i] = None;
+		if (P != None && P.bDeleteMe == false)
+			P.IGPlus_RunPendingShot();
+	}
+	IGPlus_ShotQueueNum = 0;
+	IGPlus_bShotFlush = false;
+}
+
 event Tick(float zzDelta)
 {
-	local bool zzb, zzbDoShot;
+	local bool zzbDoShot;
 	local Pawn zzP;
 	local bbPlayer zzbP;
 	local bbCHSpectator zzbS;
+
+	// No shot waits past the tick it arrived in.
+	IGPlus_FlushShots();
+	IGPlus_GlobalTick++;
 
 	if (Level.Pauser != "")		// This code is to avoid players being kicked when paused.
 	{
 		if (GameEventChain.IsPlaying())
 			GameEventChain.Pause(Level.TimeSeconds);
 
-		zzbPaused = True;
-		zzPauseCountdown = 45.0; // Give it 45 seconds to wear off
 		zzDMP.SentText = Max(zzDMP.SentText - 100, 0);	// Fix to avoid the "Pause text freeze bug"
 	}
 	else
 	{
 		if (GameEventChain.IsPaused())
 			GameEventChain.Play(Level.TimeSeconds);
-
-		if (zzPauseCountdown > 0.0)
-			zzPauseCountdown -= zzDelta;
-		else
-			zzbPaused = False;
 	}
 
 
@@ -434,9 +594,13 @@ event Tick(float zzDelta)
 		// Make sure first blood doesn't get triggered during warmup
 	}
 
-	// Cause clients to force an actor check.
-	if (Settings.ForceSettingsLevel > 2 && rand(5000) == 0)
-		zzb = True;
+	// The match is over: each player's counts ([DET-SUMMARY]).
+	if (Level.Game.bGameEnded && IGPlus_bDetSummariesDone == false) {
+		IGPlus_bDetSummariesDone = true;
+		for (zzP = Level.PawnList; zzP != None; zzP = zzP.NextPawn)
+			if (bbPlayer(zzP) != None)
+				bbPlayer(zzP).IGPlus_DetLogSummary();
+	}
 
 	if (Level.Game.bGameEnded && !bDidShot) {
 		if (bDidEndWarn) {
@@ -464,8 +628,6 @@ event Tick(float zzDelta)
 				if (zzbP.zzNetspeedChanges > 5)			// Netspeed change protection
 					zzbP.xxServerCheater("NC");
 			}
-			if (zzb)
-				zzbP.zzForceSettingsLevel++;
 			if (zzbP.zzKickReady > 100)				// Spam protection
 				zzbP.xxServerCheater("SK");
 			if (zzbDoShot)
@@ -474,6 +636,15 @@ event Tick(float zzDelta)
 			if ((Level.NetMode == NM_DedicatedServer) ||
 				(Level.NetMode == NM_ListenServer && zzbP.RemoteRole == ROLE_AutonomousProxy))
 				zzbP.ServerTick(zzDelta);
+		}
+		else if (DemoRecSpectator(zzP) != None)
+		{
+			if (zzP != IGPlus_DemoRecSpec)
+			{
+				if (IGPlus_DemoRecSpec != None)
+					IGPlus_DemoRecSpec.Destroy();
+				IGPlus_DemoRecSpec = DemoRecSpectator(zzP);
+			}
 		}
 		else
 		{
@@ -507,23 +678,130 @@ function RegisterProjectile(Projectile P) {
     if (!AlreadyRegistered) {
         NewDummy = Spawn(class'ST_ProjectileDummy');
         NewDummy.Actual = P;
-        
+        NewDummy.IGPlus_Pure = self;
+
         NewDummy.Next = ProjDummies;
         ProjDummies = NewDummy;
     }
 }
 
-function CompensateFor(int Ping, optional Pawn Instigator) {
+// PD keeps its own Next, so a loop that is on it carries on from there.
+function IGPlus_UnlinkProjDummy(ST_ProjectileDummy PD) {
+    local ST_ProjectileDummy D;
+
+    if (ProjDummies == PD) {
+        ProjDummies = PD.Next;
+        return;
+    }
+    for (D = ProjDummies; D != none; D = D.Next) {
+        if (D.Next == PD) {
+            D.Next = PD.Next;
+            return;
+        }
+    }
+}
+
+// bHitscan: the deterministic translocator's own disc is tested where its
+// thrower saw it (ST_Translocator.IGPlus_DetOwnShotLocation), not ping-rewound.
+// bQuiet: no debug line (the deterministic disc's sweep, every tick or move).
+// bShot: a weapon's own shot trace, with nothing but the trace before
+// EndCompensation. Every lift and door that moves goes back for it.
+function CompensateFor(int Ping, optional Pawn Instigator, optional bool bHitscan, optional bool bQuiet, optional bool bShot) {
     local UTPlusDummy D;
 	local ST_ProjectileDummy PD;
+	local ST_MoverDummy MD;
     local Pawn DActual;
-	
+	local Actor ShooterBase;
+	local bbPlayer PRT, PRTDebug, PRTCount;
+	local int OldPing, OwnPing;
+	local vector OldLoc;
+	local float Moved, MostMoved, BotSeen;
+	local int ExtraMs, ProjPing, LiftPing;
+	local string MostMovedName;
+	local Actor KeptBase;
+	local Mover ShooterLift;
+	local vector LiftHitLoc, LiftHitNormal;
+
 	bCompensationIsActive = true;
+	if (bbPlayer(Instigator) != none)
+		ExtraMs = int(bbPlayer(Instigator).IGPlus_RewindExtraMs(1.0));
+	// Tick Interpolation draws the other players a few ticks in the past, and
+	// a shot's rewind holds that delay. Shock balls, discs and lifts are not
+	// drawn that way: the shooter's game flies and moves them on from the
+	// moment they arrived. So for a shot they go back by the rewind without
+	// the part of that delay they run ahead by on the shooter's screen, which
+	// is not all of it with jitter (bbPlayer.IGPlus_TI_Lead). With the whole
+	// rewind, a ball flying across stood 25 to 35 units behind the one on the
+	// shooter's screen, and a beam aimed at its middle missed (rig: 0 of 112).
+	// A lift at 360 units a second stood 6 units from the drawn one (rig).
+	ProjPing = Ping;
+	LiftPing = Ping;
+	if (bHitscan && bbPlayer(Instigator) != none) {
+		ProjPing = Max(0, Ping - int(bbPlayer(Instigator).IGPlus_ProjLeadMs() + 0.5));
+		LiftPing = Max(0, Ping - int(bbPlayer(Instigator).IGPlus_LiftLeadMs() + 0.5));
+	}
+
+	// Where everyone stands, before any lift is moved back: moving a lift
+	// (SetLocation) takes everyone standing on it off it. Riders line up with
+	// their lift by this (UTPlusDummy.CompSwap).
+	if (Instigator != none)
+		ShooterBase = Instigator.Base;
+	for (D = CompDummies; D != none; D = D.Next)
+		if (D.Actual != none)
+			D.IGPlus_CompBase = D.Actual.Base;
+
+	// A shot: every lift and door that moves goes back, not only one a target
+	// stands on. The shooter's screen had them all where they were then, and
+	// the one in the way of the shot blocks it. Before, a player who had just
+	// jumped off a lift was tested against the live lift, 30 to 40 units from
+	// the one on the shooter's screen. Rig, shots in the first 0.2 s after the
+	// jump that the screen and the server disagreed on: from below 6 of 12
+	// before and 0 of 18 now, at foot height 12 of 21 and 0 of 19.
+	// Only while it moves and never the shooter's own, as below. The
+	// shooter's own is also the one right under them when they stand on
+	// nothing: just jumped off it, about to land on it, or pushed up by it.
+	// Moved back, a lift going down would come up into them.
+	if (bShot) {
+		if (Instigator != none) {
+			ShooterLift = Mover(ShooterBase);
+			if (ShooterLift == none && bbPlayer(Instigator) != none)
+				ShooterLift = bbPlayer(Instigator).IGPlus_OwnLift();
+			if (ShooterLift == none)
+				ShooterLift = Mover(Instigator.Trace(LiftHitLoc, LiftHitNormal,
+					Instigator.Location - vect(0,0,1) * (Instigator.CollisionHeight + 100.0), Instigator.Location, true));
+		}
+		for (MD = MoverDummies; MD != none; MD = MD.Next)
+			if (MD.Actual != none && MD.Actual.bInterpolating && MD.Actual != ShooterLift)
+				MD.CompStart(LiftPing);
+	}
+
+	// Precise Rewind Time: a hitscan shot's players where the shooter's
+	// screen drew them. Only on its own rewind (a capped combo rewind isn't).
+	if (bHitscan && bbPlayer(Instigator) != none && bbPlayer(Instigator).GetWeaponSettings() != none
+		&& bbPlayer(Instigator).GetWeaponSettings().bEnablePingCompensation) {
+		PRT = bbPlayer(Instigator);
+		PRTCount = PRT;
+		// (Not on every trace: a line each tick filled the shooter's connection.
+		// The traces in between are counted for the next line, bbPlayer.IGPlus_PRTDebugDue.)
+		if (PRT.bDrawDebugData && bQuiet == false && PRT.IGPlus_PRTDebugDue())
+			PRTDebug = PRT;
+		if (PRT.IGPlus_PRTUsable() == false || int(PRT.IGPlus_PRTLagMs) != Ping)
+			PRT = none;
+		else if (PRTDebug != none) {
+			OldPing = int(PRTDebug.IGPlus_GetWeaponImplementationBase().IGPlus_GetAveragePingRewindMs(PRTDebug));
+			OwnPing = int(PRTDebug.IGPlus_GetWeaponImplementationBase().IGPlus_GetServerPingRewindMs(PRTDebug));
+		}
+		if (PRTCount.bDrawDebugData && bQuiet == false) {
+			PRTCount.IGPlus_PRTDebugTraces++;
+			if (PRT != none)
+				PRTCount.IGPlus_PRTDebugUsed++;
+		}
+	}
 
     for (D = CompDummies; D != none; D = D.Next) {
         DActual = D.Actual;
-        
-        if (DActual == none || 
+
+        if (DActual == none ||
             DActual == Instigator ||
             DActual.bDeleteMe ||
             DActual.bHidden ||
@@ -532,27 +810,163 @@ function CompensateFor(int Ping, optional Pawn Instigator) {
         {
             continue;
         }
-            
+
         if (DActual.PlayerReplicationInfo == none ||
             DActual.PlayerReplicationInfo.bIsSpectator)
         {
             continue;
         }
 
-        D.CompStart(Ping);
+		// Rewind the lift the target stands on first: CompSwap stands the rider
+		// on the lift where the trace sees it. EndCompensation restores it.
+		// Only while it moves: moving it takes its riders off and puts them back
+		// on, and a stock stand-to-open lift that has stopped reacts to a rider
+		// getting on and starts again (it ignores riders while it moves).
+		// Never the shooter's own lift: shots and projectiles start from the
+		// shooter's live position, so the floor must stay live too (else a
+		// falling lift eats downward shots).
+		if (Mover(D.IGPlus_CompBase) != none && D.IGPlus_CompBase.bInterpolating
+			&& (Instigator == none || D.IGPlus_CompBase != ShooterBase)) {
+			MD = FindMoverDummy(Mover(D.IGPlus_CompBase));
+			if (MD != none)
+				MD.CompStart(LiftPing);
+		}
+
+		if (PRT == none) {
+			D.CompStart(Ping, ExtraMs);
+			continue;
+		}
+		// Debug: how far this moves them from the average-ping rewind.
+		if (PRTDebug != none) {
+			D.CompStart(OldPing, ExtraMs);
+			OldLoc = D.Location;
+			Moved = -1;
+			if (D.bCompActive)
+				Moved = 0;
+			// CompEnd forgets what they stood on, and the rewind below needs
+			// it to stand a rider on their lift (UTPlusDummy.CompSwap).
+			KeptBase = D.IGPlus_CompBase;
+			D.CompEnd();
+			D.IGPlus_CompBase = KeptBase;
+		}
+		// Tick Interpolation: between the two snapshots the shooter's screen
+		// drew the shot's target between.
+		if (PRT.IGPlus_bPRTInterp && bbPlayer(DActual) != none)
+			D.CompStartTick(PRT.IGPlus_PRTInterpR, FMax(PRT.AverageServerDeltaTime, 0.001), PRT.IGPlus_bPRTInterpPast, PRT.IGPlus_bPRTInterpHeld, PRT.IGPlus_PRTInterpSpan,
+				0.001 * PRT.IGPlus_RewindExtraMs(0.0) * Level.TimeDilation / FMax(PRT.AverageServerDeltaTime, 0.001),
+				0.001 * PRT.IGPlus_LiftLeadMs() * Level.TimeDilation / FMax(PRT.AverageServerDeltaTime, 0.001), PRT.IGPlus_PRTInterpBase);
+		// A bot: its snapshots have no tick numbers (UTPlusDummy takes them from
+		// bbPlayers only), and the shooter's game draws it the stock way, at its
+		// newest update moved on to the moment of the shot. That moment is the
+		// report's tick position plus the delay the screen drew players with.
+		else if (PRT.IGPlus_bPRTInterp) {
+			BotSeen = PRT.IGPlus_PRTSeenTime + 0.001 * PRT.IGPlus_PRTInterpDelayMs * Level.TimeDilation;
+			D.CompStartSeen(BotSeen, BotSeen);
+		} else
+			D.CompStartSeen(PRT.IGPlus_PRTSeenTime, PRT.IGPlus_PRTViewTimeNow());
+		if (PRTDebug != none && Moved == 0 && D.bCompActive) {
+			Moved = VSize(D.Location - OldLoc);
+			if (Moved > MostMoved) {
+				MostMoved = Moved;
+				MostMovedName = DActual.PlayerReplicationInfo.PlayerName;
+			}
+		}
     }
+
+	if (PRTDebug != none) {
+		if (PRT != none)
+			PRTDebug.ClientDebugMessage("Precise rewind (server):"@int(PRT.IGPlus_PRTLagMs)@"ms, average-ping rewind"@OldPing@"ms, server-ping rewind"@OwnPing@"ms, server ping"@int(PRT.IGPlus_PRTServerPing)@"ms, screen"
+				@int(1000.0 * (PRT.IGPlus_PRTViewTimeNow() - PRT.IGPlus_PRTSeenTime) / Level.TimeDilation)@"ms past its update, players moved up to"@int(MostMoved)@"uu"@MostMovedName$PRTDebug.IGPlus_PRTDebugTail());
+		else if (PRTDebug.IGPlus_PRTFresh() == false)
+			PRTDebug.ClientDebugMessage("Precise rewind (server): not used, no report this tick, rewind"@Ping@"ms"$PRTDebug.IGPlus_PRTDebugTail());
+		else if (PRTDebug.IGPlus_PRTReason != "")
+			PRTDebug.ClientDebugMessage("Precise rewind (server): not used,"@PRTDebug.IGPlus_PRTReason$", rewind"@Ping@"ms"$PRTDebug.IGPlus_PRTDebugTail());
+		else
+			PRTDebug.ClientDebugMessage("Precise rewind (server): not used, rewind capped to"@Ping@"ms"$PRTDebug.IGPlus_PRTDebugTail());
+	}
 
 	for (PD = ProjDummies; PD != none; PD = PD.Next) {
 		if (PD.Actual != none && !PD.Actual.bDeleteMe) {
-			PD.CompStart(Ping);
+			if (bHitscan && IGPlus_CompOwnDisc(PD, Instigator))
+				continue;
+			if (IGPlus_CompOwnBall(PD, Instigator))
+				continue;
+			PD.CompStart(ProjPing);
 		}
 	}
+}
+
+// The shooter's own ball with client-side shock balls: its screen shows the
+// ball at its age since the shot (ST_ShockProj.IGPlus_TakeOverLocalBall), so
+// it is tested there, not ping-rewound.
+function bool IGPlus_CompOwnBall(ST_ProjectileDummy PD, Pawn Instigator) {
+	local ST_ShockProj B;
+	local bbPlayer P;
+	local vector Loc;
+
+	B = ST_ShockProj(PD.Actual);
+	P = bbPlayer(Instigator);
+	if (B == none || P == none || B.Instigator != P
+		|| P.ClientWeaponSettingsData.bShockProjectileUseClientSideAnimations == false)
+		return false;
+	// The old client-side animation (Predictive Shock Combos off) shows the
+	// server's ball about where it is now: test it live, as before.
+	if (P.ClientWeaponSettingsData.bPredictiveShockCombos == false) {
+		PD.CompSwapAt(B.Location);
+		return true;
+	}
+	// Its client gave its own verdict on its own balls for this beam
+	// (bbPlayer.IGPlus_OwnBallVerdict): they are out of the trace, and
+	// ST_ShockRifle.TraceFireAt follows the verdict.
+	if (P.IGPlus_OwnBallVerdict != 0) {
+		PD.CompSwapAt(B.Location);
+		PD.SetCollision(false, false, false);
+		PD.bProjTarget = false;
+		return true;
+	}
+
+	if (B.IGPlus_OwnerSeesBall(P, Loc)) {
+		PD.CompSwapAt(Loc);
+	} else {
+		// Gone at the owner's age: neither the ball nor its stand-in is there.
+		PD.CompSwapAt(B.Location);
+		PD.SetCollision(false, false, false);
+		PD.bProjTarget = false;
+	}
+	return true;
+}
+
+function bool IGPlus_CompOwnDisc(ST_ProjectileDummy PD, Pawn Instigator) {
+	local ST_TranslocatorTarget T;
+	local ST_Translocator TL;
+	local bbPlayer P;
+
+	T = ST_TranslocatorTarget(PD.Actual);
+	P = bbPlayer(Instigator);
+	if (T == none || P == none || T.Instigator != P || T.bIGPlusFullHistory == false)
+		return false;
+	TL = ST_Translocator(T.Master);
+	if (TL == none || TL.TTarget != T || TL.IGPlus_IsDetMode() == false)
+		return false;
+
+	PD.CompSwapAt(TL.IGPlus_DetOwnShotLocation(T, P));
+	// Its shock beam missed the disc on its screen: leave the disc out.
+	if (P.IGPlus_DetOwnBeamMode == 1) {
+		PD.SetCollision(false, false, false);
+		PD.bProjTarget = false;
+	}
+	return true;
 }
 
 function EndCompensation() {
 	local UTPlusDummy D;
 	local ST_ProjectileDummy PD;
-	
+	local ST_MoverDummy MD;
+
+	for (MD = MoverDummies; MD != none; MD = MD.Next) {
+		MD.CompEnd();
+	}
+
 	for (D = CompDummies; D != none; D = D.Next) {
 		D.CompEnd();
 	}
@@ -752,12 +1166,12 @@ function UTPlusDummy FindDummy(Pawn P) {
 	return none;
 }
 
-function ST_ProjectileDummy FindProjectileDummy(Projectile P) {
-	local ST_ProjectileDummy D;
+function ST_MoverDummy FindMoverDummy(Mover M) {
+	local ST_MoverDummy MD;
 
-	for (D = ProjDummies; D != none; D = D.Next)
-		if (D.Actual == P)
-			return D;
+	for (MD = MoverDummies; MD != none; MD = MD.Next)
+		if (MD.Actual == M)
+			return MD;
 
 	return none;
 }
@@ -839,10 +1253,10 @@ function ModifyPlayer(Pawn Other)
 			zzP.zzCVDelay = Settings.CenterViewDelay;
 			zzP.zzCVDeny = !Settings.bAllowCenterView;
        		zzP.zzbNoMultiWeapon = !Settings.bAllowMultiWeapon;
-			zzP.zzForceSettingsLevel = Settings.ForceSettingsLevel;
 			if (zzDMP.CountDown < 1) {
 				// only set on first spawn after warmup
 				zzP.zzbForceDemo = Settings.bForceDemo;
+				zzP.IGPlus_AutoDebugData = Settings.bAutoDebugData;
 				zzP.zzbGameStarted = True;
 			}
 			zzP.SetLocation(zzP.Location);
@@ -939,6 +1353,22 @@ function bool MutatorBroadcastMessage( Actor Sender,Pawn Receiver, out coerce st
 }
 
 // ==================================================================================
+// MutatorTeamMessage - team chat, copied for server demos
+// ==================================================================================
+// Broadcasts (BroadcastMessage, BroadcastLocalizedMessage, Say) also go to
+// MessagingSpectators, so the engine's DemoRecSpectator already writes them
+// into a server demo. Team chat goes to team members only.
+function bool MutatorTeamMessage( Actor Sender, Pawn Receiver, PlayerReplicationInfo PRI, coerce string S, name Type, optional bool bBeep )
+{
+	if (Super.MutatorTeamMessage(Sender, Receiver, PRI, S, Type, bBeep) == false)
+		return false;
+	// Server demos never record the TeamMessage this becomes.
+	if (Type != 'Say' && bbPlayer(Receiver) != none)
+		bbPlayer(Receiver).IGPlus_DemoTeamMessage(PRI, S, Type);
+	return true;
+}
+
+// ==================================================================================
 // MutatorBroadcastLocalizedMessage - Stop Message Hacks
 // ==================================================================================
 function bool MutatorBroadcastLocalizedMessage( Actor Sender, Pawn Receiver, out class<LocalMessage> Message, out optional int Switch, out optional PlayerReplicationInfo RelatedPRI_1, out optional PlayerReplicationInfo RelatedPRI_2, out optional Object OptionalObject )
@@ -951,9 +1381,449 @@ function bool MutatorBroadcastLocalizedMessage( Actor Sender, Pawn Receiver, out
 	if (A.isa('Pawn'))
 		return false;
 
-	return Super.MutatorBroadcastLocalizedMessage( Sender, Receiver, Message, Switch, RelatedPRI_1, RelatedPRI_2, OptionalObject );
+	if (Super.MutatorBroadcastLocalizedMessage( Sender, Receiver, Message, Switch, RelatedPRI_1, RelatedPRI_2, OptionalObject ) == false)
+		return false;
+
+	// The engine's DemoRecSpectator writes broadcasts into a server demo, and
+	// playback shows them to the demo spectator. The stock first blood and
+	// death messages give their voice and "You killed" lines only to the player
+	// named in them, so the demo copy gets the classes that also give them to a
+	// viewer following that player. Message is the caller's loop variable, so
+	// it is not changed here: the copy is sent and the stock call skipped.
+	if (DemoRecSpectator(Receiver) != None) {
+		if (Message == class'FirstBloodMessage') {
+			Receiver.ReceiveLocalizedMessage(class'SpecFirstBloodMessage', Switch, RelatedPRI_1, RelatedPRI_2, OptionalObject);
+			return false;
+		}
+		if (Message == class'Botpack.DeathMessagePlus') {
+			Receiver.ReceiveLocalizedMessage(class'IGPlus_DeathMessagePlus', Switch, RelatedPRI_1, RelatedPRI_2, OptionalObject);
+			return false;
+		}
+	}
+	return true;
 
 } // MutatorBroadcastLocalizedMessage
+
+// ==================================================================================
+// HandlePickupQuery - notes pickups so the pickup message is copied for server demos
+// ==================================================================================
+function bool HandlePickupQuery(Pawn Other, Inventory Item, out byte bAllowPickup)
+{
+	local bool bResult;
+
+	if (bbPlayer(Other) != none && bbPlayer(Other).IGPlus_MayPickUp(Item) == false) {
+		bAllowPickup = 0;
+		return true;
+	}
+	bResult = Super.HandlePickupQuery(Other, Item, bAllowPickup);
+	if (bbPlayer(Other) != none)
+		bbPlayer(Other).IGPlus_SDNotePickupQuery(Item);
+	return bResult;
+}
+
+// ==================================================================================
+// ScoreKill - copies the killing spree announcement for server demos
+// ==================================================================================
+// DeathMatchPlus.Killed adds one to the killer's Spree right after this and,
+// at 5, 10, 15, 20 and 25, sends KillingSpreeMessage straight to every
+// TournamentPlayer (NotifySpree), which a server demo misses.
+function ScoreKill(Pawn Killer, Pawn Other)
+{
+	local DeathMatchPlus DMP;
+	local int Num;
+
+	DMP = DeathMatchPlus(Level.Game);
+	if (DMP != none && Other != none && Other.bIsPlayer && Killer != none && Killer.bIsPlayer && Killer != Other
+		&& Killer.PlayerReplicationInfo != none && Other.PlayerReplicationInfo != none
+		&& (DMP.bTeamGame == false || Other.PlayerReplicationInfo.Team != Killer.PlayerReplicationInfo.Team)
+	) {
+		Num = Killer.Spree + 1;
+		if (Num <= 25 && Num % 5 == 0)
+			// SpecSpreeMessage: a viewer following the killer hears the spree
+			// voice, as the killer does live.
+			IGPlus_DemoGlobalMessage(class'SpecSpreeMessage', Num / 5 - 1, Killer.PlayerReplicationInfo, none);
+	}
+	Super.ScoreKill(Killer, Other);
+}
+
+// ==================================================================================
+// IGPlus_DemoGlobalMessage - a message stock code sends to every player, once into a server demo
+// ==================================================================================
+// The killing spree messages go to each TournamentPlayer only, so the
+// engine's DemoRecSpectator never gets them.
+// Giving it one copy writes it into the server demo, and playback shows it to
+// the viewer whoever they follow, as it does broadcasts. Each player's call
+// arrives in the same tick with the same values, so repeats are skipped.
+function IGPlus_DemoGlobalMessage(class<LocalMessage> Message, int Sw, PlayerReplicationInfo RelatedPRI_1, PlayerReplicationInfo RelatedPRI_2)
+{
+	if (IGPlus_DemoRecSpec == None || Message == None)
+		return;
+	if (Message == IGPlus_DemoLastMsg && Sw == IGPlus_DemoLastSw && RelatedPRI_1 == IGPlus_DemoLastPRI1
+		&& RelatedPRI_2 == IGPlus_DemoLastPRI2 && Level.TimeSeconds == IGPlus_DemoLastTime)
+		return;
+	IGPlus_DemoLastMsg = Message;
+	IGPlus_DemoLastSw = Sw;
+	IGPlus_DemoLastPRI1 = RelatedPRI_1;
+	IGPlus_DemoLastPRI2 = RelatedPRI_2;
+	IGPlus_DemoLastTime = Level.TimeSeconds;
+	IGPlus_DemoRecSpec.ReceiveLocalizedMessage(Message, Sw, RelatedPRI_1, RelatedPRI_2);
+}
+
+function string IGPlus_NormalizeServerSettingKey(string Key) {
+	if (Key ~= "bAutoPause") return "bAutoPause";
+	if (Key ~= "PauseTotalTime") return "PauseTotalTime";
+	if (Key ~= "PauseTime") return "PauseTime";
+	if (Key ~= "bForceDemo") return "bForceDemo";
+	if (Key ~= "bAutoDebugData") return "bAutoDebugData";
+	if (Key ~= "bRestrictTrading") return "bRestrictTrading";
+	if (Key ~= "MaxTradeTimeMargin") return "MaxTradeTimeMargin";
+	if (Key ~= "TradePingMargin") return "TradePingMargin";
+	if (Key ~= "bEnableAllWeaponTrades") return "bEnableAllWeaponTrades";
+	if (Key ~= "KillCamDelay") return "KillCamDelay";
+	if (Key ~= "KillCamDuration") return "KillCamDuration";
+	if (Key ~= "bWarmup") return "bWarmup";
+	if (Key ~= "bCoaches") return "bCoaches";
+	if (Key ~= "Timeouts") return "Timeouts";
+	if (Key ~= "bFastTeams") return "bFastTeams";
+	if (Key ~= "bUseClickboard") return "bUseClickboard";
+	if (Key ~= "bAdvancedTeamSay") return "bAdvancedTeamSay";
+	if (Key ~= "bAllowMultiWeapon") return "bAllowMultiWeapon";
+	if (Key ~= "bDelayedPickupSpawn") return "bDelayedPickupSpawn";
+	if (Key ~= "bUseFastWeaponSwitch") return "bUseFastWeaponSwitch";
+	if (Key ~= "bEnablePredictedSwitching") return "bEnablePredictedSwitching";
+	if (Key ~= "bEnablePredictedTranslocation") return "bEnablePredictedTranslocation";
+	if (Key ~= "bEnablePredictedSelfKnockback") return "bEnablePredictedSelfKnockback";
+	if (Key ~= "bEnablePushSafeAim") return "bEnablePushSafeAim";
+	if (Key ~= "bEnableDeterministicTranslocator") return "bEnableDeterministicTranslocator";
+	if (Key ~= "bEnablePredictedDiscBoost") return "bEnablePredictedDiscBoost";
+	if (Key ~= "bTellSpectators") return "bTellSpectators";
+	if (Key ~= "bJumpingPreservesMomentum") return "bJumpingPreservesMomentum";
+	if (Key ~= "bOldLandingMomentum") return "bOldLandingMomentum";
+	if (Key ~= "bEnableSingleButtonDodge") return "bEnableSingleButtonDodge";
+	if (Key ~= "bUseFlipAnimation") return "bUseFlipAnimation";
+	if (Key ~= "bEnableWallDodging") return "bEnableWallDodging";
+	if (Key ~= "bDodgePreserveZMomentum") return "bDodgePreserveZMomentum";
+	if (Key ~= "MaxMultiDodges") return "MaxMultiDodges";
+	if (Key ~= "BrightskinMode") return "BrightskinMode";
+	if (Key ~= "PlayerScale") return "PlayerScale";
+	if (Key ~= "bAlwaysRenderFlagCarrier") return "bAlwaysRenderFlagCarrier";
+	if (Key ~= "bAlwaysRenderDroppedFlags") return "bAlwaysRenderDroppedFlags";
+	if (Key ~= "MaxHitError") return "MaxHitError";
+	if (Key ~= "MaxJitterTime") return "MaxJitterTime";
+	if (Key ~= "WarpFixDelay") return "WarpFixDelay";
+	if (Key ~= "FireTimeout") return "FireTimeout";
+	if (Key ~= "MinNetUpdateRate") return "MinNetUpdateRate";
+	if (Key ~= "MaxNetUpdateRate") return "MaxNetUpdateRate";
+	if (Key ~= "bEnableInputReplication") return "bEnableInputReplication";
+	if (Key ~= "bPlayersAlwaysRelevant") return "bPlayersAlwaysRelevant";
+	if (Key ~= "bEnablePingCompensatedSpawn") return "bEnablePingCompensatedSpawn";
+	if (Key ~= "JitterBoundingMode") return "JitterBoundingMode";
+	if (Key ~= "bEnableWarpFix") return "bEnableWarpFix";
+	if (Key ~= "bEnableAdaptiveBuffering") return "bEnableAdaptiveBuffering";
+	if (Key ~= "AdaptiveBufferingMax") return "AdaptiveBufferingMax";
+	if (Key ~= "bEnableTickInterpolation") return "bEnableTickInterpolation";
+	if (Key ~= "MinClientRate") return "MinClientRate";
+	if (Key ~= "MaxClientRate") return "MaxClientRate";
+	if (Key ~= "ShowTouchedPackage") return "ShowTouchedPackage";
+	if (Key ~= "HitFeedbackMode") return "HitFeedbackMode";
+	if (Key ~= "ShowDamageNumberMode") return "ShowDamageNumberMode";
+	if (Key ~= "bEnableHitboxDebugMode") return "bEnableHitboxDebugMode";
+	return "";
+}
+
+function IGPlus_ApplyServerSettingsToPlayers() {
+	local Pawn P;
+	local bbPlayer BP;
+	local bbCHSpectator BS;
+
+	for (P = Level.PawnList; P != None; P = P.NextPawn) {
+		BP = bbPlayer(P);
+		if (BP != None) {
+			BP.BrightskinMode = Settings.BrightskinMode;
+			BP.KillCamDelay = FMax(0.0, Settings.KillCamDelay);
+			BP.KillCamDuration = Settings.KillCamDuration;
+			BP.bJumpingPreservesMomentum = Settings.bJumpingPreservesMomentum;
+		BP.bOldLandingMomentum = Settings.bOldLandingMomentum;
+		BP.bEnableSingleButtonDodge = Settings.bEnableSingleButtonDodge;
+		BP.bUseFlipAnimation = Settings.bUseFlipAnimation;
+		BP.bCanWallDodge = Settings.bEnableWallDodging;
+		BP.bDodgePreserveZMomentum = Settings.bDodgePreserveZMomentum;
+		BP.bAlwaysRelevant = Settings.bPlayersAlwaysRelevant || (BP.PlayerReplicationInfo != none && BP.PlayerReplicationInfo.HasFlag != none);
+		BP.IGPlus_EnableWarpFix = Settings.bEnableWarpFix;
+			BP.IGPlus_WarpFixDelay = Settings.WarpFixDelay;
+			BP.IGPlus_AlwaysRenderFlagCarrier = Settings.bAlwaysRenderFlagCarrier;
+			BP.IGPlus_AlwaysRenderDroppedFlags = Settings.bAlwaysRenderDroppedFlags;
+			BP.IGPlus_UseFastWeaponSwitch = Settings.bUseFastWeaponSwitch;
+			BP.IGPlus_EnableInputReplication = Settings.bEnableInputReplication;
+			// A switch already in flight finishes; only new presses see the change.
+			BP.IGPlus_PredictedSwitching = Settings.PredictedSwitchingActive();
+			BP.IGPlus_PredictedTranslocation = Settings.PredictedTranslocationActive();
+			BP.IGPlus_PredictedSelfKnockback = Settings.PredictedSelfKnockbackActive();
+			BP.IGPlus_PushSafeAim = Settings.PushSafeAimActive();
+			BP.IGPlus_DetTranslocator = Settings.DeterministicTranslocatorActive();
+			BP.IGPlus_PredictedDiscBoost = Settings.bEnablePredictedDiscBoost;
+			BP.zzMinimumNetspeed = Settings.MinClientRate;
+			BP.zzMaximumNetspeed = Settings.MaxClientRate;
+			BP.zzbNoMultiWeapon = !Settings.bAllowMultiWeapon;
+			BP.IGPlus_EnableTickInterp = Settings.TickInterpolationActive();
+			BP.ShowDamageNumberMode = IGPlus_DamageNumberMode();
+			continue;
+		}
+
+		BS = bbCHSpectator(P);
+		if (BS != None) {
+			BS.ShowDamageNumberMode = IGPlus_DamageNumberMode();
+		}
+	}
+}
+
+function IGPlus_PrintServerSetting(PlayerPawn Sender, string Key) {
+	local string NormalKey;
+
+	if (Settings == None) {
+		Sender.ClientMessage("Server settings unavailable");
+		return;
+	}
+
+	NormalKey = IGPlus_NormalizeServerSettingKey(Key);
+	if (NormalKey == "") {
+		Sender.ClientMessage("Unknown server setting:"@Key);
+		return;
+	}
+
+	Sender.ClientMessage(NormalKey$"="$Settings.GetPropertyText(NormalKey));
+}
+
+function IGPlus_SetServerSetting(PlayerPawn Sender, string Key, string Value, optional bool bSendFeedback) {
+	local string NormalKey;
+
+	if (Settings == None) {
+		Sender.ClientMessage("Server settings unavailable");
+		return;
+	}
+
+	NormalKey = IGPlus_NormalizeServerSettingKey(Key);
+	if (NormalKey == "") {
+		Sender.ClientMessage("Unknown server setting:"@Key);
+		return;
+	}
+
+	Settings.SetPropertyText(NormalKey, Value);
+	Settings.SaveConfig();
+	IGPlus_ApplyServerSettingsToPlayers();
+	// Tick Interpolation on or off changes what the weapon settings lock.
+	IGPlus_ApplyWeaponSettings();
+	if (bSendFeedback)
+		Sender.ClientMessage(NormalKey$"="$Settings.GetPropertyText(NormalKey));
+}
+
+function string IGPlus_NormalizeWeaponSettingKey(string Key) {
+	if (Key ~= "bEnableEnhancedSplashBio") return "bEnableEnhancedSplashBio";
+	if (Key ~= "bEnableEnhancedSplashShockCombo") return "bEnableEnhancedSplashShockCombo";
+	if (Key ~= "bEnableEnhancedSplashShockProjectile") return "bEnableEnhancedSplashShockProjectile";
+	if (Key ~= "bEnableEnhancedSplashRipperSecondary") return "bEnableEnhancedSplashRipperSecondary";
+	if (Key ~= "bEnableEnhancedSplashFlakSlug") return "bEnableEnhancedSplashFlakSlug";
+	if (Key ~= "bEnableEnhancedSplashRockets") return "bEnableEnhancedSplashRockets";
+	if (Key ~= "bEnhancedSplashIgnoreStationaryPawns") return "bEnhancedSplashIgnoreStationaryPawns";
+	if (Key ~= "SplashMaxDiffraction") return "SplashMaxDiffraction";
+	if (Key ~= "SplashMinDiffractionDistance") return "SplashMinDiffractionDistance";
+	if (Key ~= "SplashWraparoundRadiusScale") return "SplashWraparoundRadiusScale";
+	if (Key ~= "HeadHalfHeight") return "HeadHalfHeight";
+	if (Key ~= "HeadRadius") return "HeadRadius";
+	if (Key ~= "bEnablePingCompensation") return "bEnablePingCompensation";
+	if (Key ~= "bEnableTrades") return "bEnableTrades";
+	if (Key ~= "bEnableFireTimeOrder") return "bEnableFireTimeOrder";
+	if (Key ~= "PreciseRewindTimeMaxDeviationMs") return "PreciseRewindTimeMaxDeviationMs";
+	if (Key ~= "PingCompensationMax") return "PingCompensationMax";
+	if (Key ~= "bEnableAnimationAdaptiveHeadHitbox") return "bEnableAnimationAdaptiveHeadHitbox";
+	if (Key ~= "InvisibilityDuration") return "InvisibilityDuration";
+	if (Key ~= "ShieldBeltCharge") return "ShieldBeltCharge";
+	if (Key ~= "ArmorCharge") return "ArmorCharge";
+	if (Key ~= "ThighPadsCharge") return "ThighPadsCharge";
+	if (Key ~= "HealthPackHealingAmount") return "HealthPackHealingAmount";
+	if (Key ~= "WarheadSelectTime") return "WarheadSelectTime";
+	if (Key ~= "WarheadDownTime") return "WarheadDownTime";
+	if (Key ~= "SniperSelectTime") return "SniperSelectTime";
+	if (Key ~= "SniperDownTime") return "SniperDownTime";
+	if (Key ~= "SniperDamage") return "SniperDamage";
+	if (Key ~= "SniperHeadshotDamage") return "SniperHeadshotDamage";
+	if (Key ~= "SniperMomentum") return "SniperMomentum";
+	if (Key ~= "SniperHeadshotMomentum") return "SniperHeadshotMomentum";
+	if (Key ~= "SniperReloadTime") return "SniperReloadTime";
+	if (Key ~= "SniperUseReducedHitbox") return "SniperUseReducedHitbox";
+	if (Key ~= "EightballSelectTime") return "EightballSelectTime";
+	if (Key ~= "EightballDownTime") return "EightballDownTime";
+	if (Key ~= "RocketDamage") return "RocketDamage";
+	if (Key ~= "RocketSelfDamage") return "RocketSelfDamage";
+	if (Key ~= "RocketHurtRadius") return "RocketHurtRadius";
+	if (Key ~= "RocketMomentum") return "RocketMomentum";
+	if (Key ~= "RocketSpreadSpacingDegrees") return "RocketSpreadSpacingDegrees";
+	if (Key ~= "RocketSpeed") return "RocketSpeed";
+	if (Key ~= "GrenadeDamage") return "GrenadeDamage";
+	if (Key ~= "GrenadeHurtRadius") return "GrenadeHurtRadius";
+	if (Key ~= "GrenadeMomentum") return "GrenadeMomentum";
+	if (Key ~= "RocketCompensatePing") return "RocketCompensatePing";
+	if (Key ~= "FlakSelectTime") return "FlakSelectTime";
+	if (Key ~= "FlakPostSelectTime") return "FlakPostSelectTime";
+	if (Key ~= "FlakDownTime") return "FlakDownTime";
+	if (Key ~= "FlakChunkDamage") return "FlakChunkDamage";
+	if (Key ~= "FlakChunkMomentum") return "FlakChunkMomentum";
+	if (Key ~= "FlakChunkLifespan") return "FlakChunkLifespan";
+	if (Key ~= "FlakChunkDropOffStart") return "FlakChunkDropOffStart";
+	if (Key ~= "FlakChunkDropOffEnd") return "FlakChunkDropOffEnd";
+	if (Key ~= "FlakChunkDropOffDamageRatio") return "FlakChunkDropOffDamageRatio";
+	if (Key ~= "FlakChunkRandomSpread") return "FlakChunkRandomSpread";
+	if (Key ~= "FlakChunkRandomSpreadSize") return "FlakChunkRandomSpreadSize";
+	if (Key ~= "FlakSlugDamage") return "FlakSlugDamage";
+	if (Key ~= "FlakSlugHurtRadius") return "FlakSlugHurtRadius";
+	if (Key ~= "FlakSlugMomentum") return "FlakSlugMomentum";
+	if (Key ~= "FlakCompensatePing") return "FlakCompensatePing";
+	if (Key ~= "RipperSelectTime") return "RipperSelectTime";
+	if (Key ~= "RipperDownTime") return "RipperDownTime";
+	if (Key ~= "RipperHeadshotDamage") return "RipperHeadshotDamage";
+	if (Key ~= "RipperHeadShotDamageWallMultiplier") return "RipperHeadShotDamageWallMultiplier";
+	if (Key ~= "RipperHeadshotMomentum") return "RipperHeadshotMomentum";
+	if (Key ~= "RipperPrimaryDamage") return "RipperPrimaryDamage";
+	if (Key ~= "RipperPrimaryDamageWallMultiplier") return "RipperPrimaryDamageWallMultiplier";
+	if (Key ~= "RipperPrimaryMomentum") return "RipperPrimaryMomentum";
+	if (Key ~= "RipperSecondaryHurtRadius") return "RipperSecondaryHurtRadius";
+	if (Key ~= "RipperSecondaryDamage") return "RipperSecondaryDamage";
+	if (Key ~= "RipperSecondaryMomentum") return "RipperSecondaryMomentum";
+	if (Key ~= "RipperCompensatePing") return "RipperCompensatePing";
+	if (Key ~= "MinigunSelectTime") return "MinigunSelectTime";
+	if (Key ~= "MinigunDownTime") return "MinigunDownTime";
+	if (Key ~= "MinigunSpinUpTime") return "MinigunSpinUpTime";
+	if (Key ~= "MinigunUnwindTime") return "MinigunUnwindTime";
+	if (Key ~= "MinigunBulletInterval") return "MinigunBulletInterval";
+	if (Key ~= "MinigunAlternateBulletInterval") return "MinigunAlternateBulletInterval";
+	if (Key ~= "MinigunMinDamage") return "MinigunMinDamage";
+	if (Key ~= "MinigunMaxDamage") return "MinigunMaxDamage";
+	if (Key ~= "MinigunAltMinDamage") return "MinigunAltMinDamage";
+	if (Key ~= "MinigunAltMaxDamage") return "MinigunAltMaxDamage";
+	if (Key ~= "PulseSelectTime") return "PulseSelectTime";
+	if (Key ~= "PulseDownTime") return "PulseDownTime";
+	if (Key ~= "PulseSphereDamage") return "PulseSphereDamage";
+	if (Key ~= "PulseSphereMomentum") return "PulseSphereMomentum";
+	if (Key ~= "PulseSphereSpeed") return "PulseSphereSpeed";
+	if (Key ~= "PulseSphereFireRate") return "PulseSphereFireRate";
+	if (Key ~= "PulseSphereCollisionRadius") return "PulseSphereCollisionRadius";
+	if (Key ~= "PulseSphereCollisionHeight") return "PulseSphereCollisionHeight";
+	if (Key ~= "PulseBoltDPS") return "PulseBoltDPS";
+	if (Key ~= "PulseBoltMomentum") return "PulseBoltMomentum";
+	if (Key ~= "PulseBoltMaxAccumulate") return "PulseBoltMaxAccumulate";
+	if (Key ~= "PulseBoltGrowthDelay") return "PulseBoltGrowthDelay";
+	if (Key ~= "PulseBoltMaxSegments") return "PulseBoltMaxSegments";
+	if (Key ~= "PulseCompensatePing") return "PulseCompensatePing";
+	if (Key ~= "ShockSelectTime") return "ShockSelectTime";
+	if (Key ~= "ShockDownTime") return "ShockDownTime";
+	if (Key ~= "ShockBeamDamage") return "ShockBeamDamage";
+	if (Key ~= "ShockBeamMomentum") return "ShockBeamMomentum";
+	if (Key ~= "ShockBeamUseReducedHitbox") return "ShockBeamUseReducedHitbox";
+	if (Key ~= "ShockProjectileDamage") return "ShockProjectileDamage";
+	if (Key ~= "ShockProjectileHurtRadius") return "ShockProjectileHurtRadius";
+	if (Key ~= "ShockProjectileMomentum") return "ShockProjectileMomentum";
+	if (Key ~= "ShockProjectileBlockBullets") return "ShockProjectileBlockBullets";
+	if (Key ~= "ShockProjectileBlockFlakChunk") return "ShockProjectileBlockFlakChunk";
+	if (Key ~= "ShockProjectileBlockFlakSlug") return "ShockProjectileBlockFlakSlug";
+	if (Key ~= "ShockProjectileTakeDamage") return "ShockProjectileTakeDamage";
+	if (Key ~= "ShockProjectileHealth") return "ShockProjectileHealth";
+	if (Key ~= "ShockComboDamage") return "ShockComboDamage";
+	if (Key ~= "ShockComboMomentum") return "ShockComboMomentum";
+	if (Key ~= "ShockComboHurtRadius") return "ShockComboHurtRadius";
+	if (Key ~= "ShockComboRewindMax") return "ShockComboRewindMax";
+	if (Key ~= "BioSelectTime") return "BioSelectTime";
+	if (Key ~= "BioDownTime") return "BioDownTime";
+	if (Key ~= "BioDamage") return "BioDamage";
+	if (Key ~= "BioMomentum") return "BioMomentum";
+	if (Key ~= "BioPrimaryInstantExplosion") return "BioPrimaryInstantExplosion";
+	if (Key ~= "BioAltDamage") return "BioAltDamage";
+	if (Key ~= "BioAltMomentum") return "BioAltMomentum";
+	if (Key ~= "BioHurtRadiusBase") return "BioHurtRadiusBase";
+	if (Key ~= "BioHurtRadiusMax") return "BioHurtRadiusMax";
+	if (Key ~= "BioCompensatePing") return "BioCompensatePing";
+	if (Key ~= "EnforcerSelectTime") return "EnforcerSelectTime";
+	if (Key ~= "EnforcerDownTime") return "EnforcerDownTime";
+	if (Key ~= "EnforcerDamage") return "EnforcerDamage";
+	if (Key ~= "EnforcerMomentum") return "EnforcerMomentum";
+	if (Key ~= "EnforcerReloadTime") return "EnforcerReloadTime";
+	if (Key ~= "EnforcerReloadTimeAlt") return "EnforcerReloadTimeAlt";
+	if (Key ~= "EnforcerReloadTimeRepeat") return "EnforcerReloadTimeRepeat";
+	if (Key ~= "EnforcerUseReducedHitbox") return "EnforcerUseReducedHitbox";
+	if (Key ~= "EnforcerAllowDouble") return "EnforcerAllowDouble";
+	if (Key ~= "EnforcerDamageDouble") return "EnforcerDamageDouble";
+	if (Key ~= "EnforcerMomentumDouble") return "EnforcerMomentumDouble";
+	if (Key ~= "EnforcerShotOffsetDouble") return "EnforcerShotOffsetDouble";
+	if (Key ~= "EnforcerReloadTimeDouble") return "EnforcerReloadTimeDouble";
+	if (Key ~= "EnforcerReloadTimeAltDouble") return "EnforcerReloadTimeAltDouble";
+	if (Key ~= "EnforcerReloadTimeRepeatDouble") return "EnforcerReloadTimeRepeatDouble";
+	if (Key ~= "HammerSelectTime") return "HammerSelectTime";
+	if (Key ~= "HammerDownTime") return "HammerDownTime";
+	if (Key ~= "HammerDamage") return "HammerDamage";
+	if (Key ~= "HammerMomentum") return "HammerMomentum";
+	if (Key ~= "HammerSelfDamage") return "HammerSelfDamage";
+	if (Key ~= "HammerSelfMomentum") return "HammerSelfMomentum";
+	if (Key ~= "HammerAltDamage") return "HammerAltDamage";
+	if (Key ~= "HammerAltMomentum") return "HammerAltMomentum";
+	if (Key ~= "HammerAltSelfDamage") return "HammerAltSelfDamage";
+	if (Key ~= "HammerAltSelfMomentum") return "HammerAltSelfMomentum";
+	if (Key ~= "TranslocatorSelectTime") return "TranslocatorSelectTime";
+	if (Key ~= "TranslocatorOutSelectTime") return "TranslocatorOutSelectTime";
+	if (Key ~= "TranslocatorDownTime") return "TranslocatorDownTime";
+	if (Key ~= "TranslocatorHealth") return "TranslocatorHealth";
+	if (Key ~= "TranslocatorCompensatePing") return "TranslocatorCompensatePing";
+	return "";
+}
+
+function IGPlus_ApplyWeaponSettings() {
+	local IGPlus_WeaponImplementation WImp;
+
+	WImp = GetWeaponImpl();
+	if (WImp == none || WImp.WeaponSettings == none || WImp.WSettingsRepl == none)
+		return;
+
+	WImp.WSettingsRepl.InitFromWeaponSettings(WImp.WeaponSettings);
+}
+
+function IGPlus_PrintWeaponSetting(PlayerPawn Sender, string Key) {
+	local string NormalKey;
+
+	if (GetWeaponImpl() == none || GetWeaponImpl().WeaponSettings == none) {
+		Sender.ClientMessage("Weapon settings unavailable");
+		return;
+	}
+
+	NormalKey = IGPlus_NormalizeWeaponSettingKey(Key);
+	if (NormalKey == "") {
+		Sender.ClientMessage("Unknown weapon setting:"@Key);
+		return;
+	}
+
+	Sender.ClientMessage(NormalKey$"="$GetWeaponImpl().WeaponSettings.GetPropertyText(NormalKey));
+}
+
+function IGPlus_SetWeaponSetting(PlayerPawn Sender, string Key, string Value, optional bool bSendFeedback) {
+	local string NormalKey;
+	local IGPlus_WeaponImplementation WImp;
+
+	WImp = GetWeaponImpl();
+	if (WImp == none || WImp.WeaponSettings == none) {
+		Sender.ClientMessage("Weapon settings unavailable");
+		return;
+	}
+
+	NormalKey = IGPlus_NormalizeWeaponSettingKey(Key);
+	if (NormalKey == "") {
+		Sender.ClientMessage("Unknown weapon setting:"@Key);
+		return;
+	}
+
+	WImp.WeaponSettings.SetPropertyText(NormalKey, Value);
+	WImp.SaveWeaponSettings();
+	IGPlus_ApplyWeaponSettings();
+	if (bSendFeedback)
+		Sender.ClientMessage(NormalKey$"="$WImp.WeaponSettings.GetPropertyText(NormalKey));
+}
+
 
 // ==================================================================================
 // Mutate - Accepts commands from the users
@@ -966,6 +1836,7 @@ function Mutate(string MutateString, PlayerPawn Sender)
 	local int zzi;
 	local bool zzb;
 	local string zzS;
+	local string zzS2;
 	local PlayerReplicationInfo zzPRI;
 
 	if (MutateString ~= "CheatInfo")
@@ -997,7 +1868,6 @@ function Mutate(string MutateString, PlayerPawn Sender)
 		Sender.ClientMessage("- SetShockBeam x (1 = Default, 2 = smithY's beam, 3 = No beam, 4 = instant beam) - Sets your Shock Rifle beam type.");
 		Sender.ClientMessage("- SetBeamScale x (Sets your Shock Rifle beam scale. Range: 0.1-1, Default 0.45)");
 		Sender.ClientMessage("- SetNetUpdateRate x (Changes how often you update the server on your position, Default: 100)");
-		Sender.ClientMessage("- SetMouseSmoothing x (0/False disables smoothing, 1/True enables smoothing, Default: True)");
 		Sender.ClientMessage("- ShowFPS (Toggles FPS display in top-right corner)");
 		if (Sender.PlayerReplicationInfo.bAdmin)
 		{
@@ -1011,6 +1881,11 @@ function Mutate(string MutateString, PlayerPawn Sender)
 		}
 		if (CHSpectator(Sender) != None)
 			Sender.ClientMessage("As spectator, you may need to add 'mutate pure' + command (mutate pureshowtickrate)");
+		Sender.ClientMessage("Admin setting commands:");
+		Sender.ClientMessage("- mutate IGPlusServerGet <Setting>");
+		Sender.ClientMessage("- mutate IGPlusServerSet <Setting> <Value>");
+		Sender.ClientMessage("- mutate IGPlusWeaponGet <Setting>");
+		Sender.ClientMessage("- mutate IGPlusWeaponSet <Setting> <Value>");
 	}
 	else if (MutateString ~= "PingCompSettings")
 	{
@@ -1035,6 +1910,160 @@ function Mutate(string MutateString, PlayerPawn Sender)
 			bbPlayer(Sender).IGPlusMenu();
 		else if (Sender.IsA('bbCHSpectator'))
 			bbCHSpectator(Sender).IGPlusMenu();
+	}
+	else if (MutateString ~= "IGPlusServerGet")
+	{
+		Sender.ClientMessage("Usage: mutate IGPlusServerGet <Setting>");
+	}
+	else if (Left(MutateString, 16) ~= "IGPlusServerGet ")
+	{
+		if (Sender.bAdmin == false)
+		{
+			Sender.ClientMessage(BADminText);
+		}
+		else
+		{
+			zzS = class'StringUtils'.static.Trim(Mid(MutateString, 16));
+			if (zzS == "")
+				Sender.ClientMessage("Usage: mutate IGPlusServerGet <Setting>");
+			else
+				IGPlus_PrintServerSetting(Sender, zzS);
+		}
+	}
+	else if (Left(MutateString, 22) ~= "IGPlusServerSetSilent ")
+	{
+		if (Sender.bAdmin == false)
+		{
+			Sender.ClientMessage(BADminText);
+		}
+		else
+		{
+			zzS = class'StringUtils'.static.Trim(Mid(MutateString, 22));
+			zzi = InStr(zzS, " ");
+			if (zzi < 0)
+			{
+				Sender.ClientMessage("Usage: mutate IGPlusServerSetSilent <Setting> <Value>");
+			}
+			else
+			{
+				zzS2 = class'StringUtils'.static.Trim(Left(zzS, zzi));
+				zzS = class'StringUtils'.static.Trim(Mid(zzS, zzi + 1));
+				if (zzS2 == "" || zzS == "")
+					Sender.ClientMessage("Usage: mutate IGPlusServerSetSilent <Setting> <Value>");
+				else
+					IGPlus_SetServerSetting(Sender, zzS2, zzS, false);
+			}
+		}
+	}
+	else if (Left(MutateString, 16) ~= "IGPlusServerSet ")
+	{
+		if (Sender.bAdmin == false)
+		{
+			Sender.ClientMessage(BADminText);
+		}
+		else
+		{
+			zzS = class'StringUtils'.static.Trim(Mid(MutateString, 16));
+			zzi = InStr(zzS, " ");
+			if (zzi < 0)
+			{
+				Sender.ClientMessage("Usage: mutate IGPlusServerSet <Setting> <Value>");
+			}
+			else
+			{
+				zzS2 = class'StringUtils'.static.Trim(Left(zzS, zzi));
+				zzS = class'StringUtils'.static.Trim(Mid(zzS, zzi + 1));
+				if (zzS2 == "" || zzS == "")
+					Sender.ClientMessage("Usage: mutate IGPlusServerSet <Setting> <Value>");
+				else
+					IGPlus_SetServerSetting(Sender, zzS2, zzS, true);
+			}
+		}
+	}
+	else if (MutateString ~= "IGPlusServerSetSilent")
+	{
+		Sender.ClientMessage("Usage: mutate IGPlusServerSetSilent <Setting> <Value>");
+	}
+	else if (MutateString ~= "IGPlusServerSet")
+	{
+		Sender.ClientMessage("Usage: mutate IGPlusServerSet <Setting> <Value>");
+	}
+	else if (MutateString ~= "IGPlusWeaponGet")
+	{
+		Sender.ClientMessage("Usage: mutate IGPlusWeaponGet <Setting>");
+	}
+	else if (Left(MutateString, 16) ~= "IGPlusWeaponGet ")
+	{
+		if (Sender.bAdmin == false)
+		{
+			Sender.ClientMessage(BADminText);
+		}
+		else
+		{
+			zzS = class'StringUtils'.static.Trim(Mid(MutateString, 16));
+			if (zzS == "")
+				Sender.ClientMessage("Usage: mutate IGPlusWeaponGet <Setting>");
+			else
+				IGPlus_PrintWeaponSetting(Sender, zzS);
+		}
+	}
+	else if (Left(MutateString, 22) ~= "IGPlusWeaponSetSilent ")
+	{
+		if (Sender.bAdmin == false)
+		{
+			Sender.ClientMessage(BADminText);
+		}
+		else
+		{
+			zzS = class'StringUtils'.static.Trim(Mid(MutateString, 22));
+			zzi = InStr(zzS, " ");
+			if (zzi < 0)
+			{
+				Sender.ClientMessage("Usage: mutate IGPlusWeaponSetSilent <Setting> <Value>");
+			}
+			else
+			{
+				zzS2 = class'StringUtils'.static.Trim(Left(zzS, zzi));
+				zzS = class'StringUtils'.static.Trim(Mid(zzS, zzi + 1));
+				if (zzS2 == "" || zzS == "")
+					Sender.ClientMessage("Usage: mutate IGPlusWeaponSetSilent <Setting> <Value>");
+				else
+					IGPlus_SetWeaponSetting(Sender, zzS2, zzS, false);
+			}
+		}
+	}
+	else if (Left(MutateString, 16) ~= "IGPlusWeaponSet ")
+	{
+		if (Sender.bAdmin == false)
+		{
+			Sender.ClientMessage(BADminText);
+		}
+		else
+		{
+			zzS = class'StringUtils'.static.Trim(Mid(MutateString, 16));
+			zzi = InStr(zzS, " ");
+			if (zzi < 0)
+			{
+				Sender.ClientMessage("Usage: mutate IGPlusWeaponSet <Setting> <Value>");
+			}
+			else
+			{
+				zzS2 = class'StringUtils'.static.Trim(Left(zzS, zzi));
+				zzS = class'StringUtils'.static.Trim(Mid(zzS, zzi + 1));
+				if (zzS2 == "" || zzS == "")
+					Sender.ClientMessage("Usage: mutate IGPlusWeaponSet <Setting> <Value>");
+				else
+					IGPlus_SetWeaponSetting(Sender, zzS2, zzS, true);
+			}
+		}
+	}
+	else if (MutateString ~= "IGPlusWeaponSetSilent")
+	{
+		Sender.ClientMessage("Usage: mutate IGPlusWeaponSetSilent <Setting> <Value>");
+	}
+	else if (MutateString ~= "IGPlusWeaponSet")
+	{
+		Sender.ClientMessage("Usage: mutate IGPlusWeaponSet <Setting> <Value>");
 	}
 	else if (MutateString ~= "EnablePure")
 	{
@@ -1130,9 +2159,6 @@ function Mutate(string MutateString, PlayerPawn Sender)
 		}
 		else
 			Sender.ClientMessage(BADminText);
-	}
-	else if (MutateString ~= "geterrordata") {
-		Sender.ClientMessage("MaxPosError:"@Settings.MaxPosError);
 	}
 	else if (Left(MutateString,7) ~= "KICKID ")
 	{
@@ -1394,17 +2420,6 @@ function bool xxGameIsPlaying()
 	if (zzDMP.bGameEnded || (zzDMP.bRequireReady && (zzDMP.CountDown > 0)))
 			return false;
 	return true;
-}
-
-// ==================================================================================
-// WaitingForTournament - Tells when game hasnt started yet
-// ==================================================================================
-function bool xxWaitingForTournament()
-{
-	// Determine if match has started or ended (server side only)
-	if (zzDMP.bRequireReady && (zzDMP.CountDown > 0))
-			return true;
-	return false;
 }
 
 static function xxLogDate(coerce string zzS, LevelInfo zzLevel)

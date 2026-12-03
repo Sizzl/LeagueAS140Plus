@@ -15,12 +15,16 @@ struct ProjectileData {
     var bool bSnapProjTarget;
 };
 
-var ProjectileData Data[32];
+// One snapshot a tick, as far back as UTPlusDummy keeps the players: one
+// second at 128 ticks. (32 reached back 250 ms there. A longer rewind took
+// the oldest spot.)
+var ProjectileData Data[128];
 var int DataIndex;
 
 var bool bCompActive;
 
 var ST_ProjectileDummy Next;
+var UTPure IGPlus_Pure; // whose ProjDummies list this is in
 
 var bool bHistoryCleared;
 
@@ -41,6 +45,31 @@ function FillData(out ProjectileData D) {
     D.bSnapBlockActors = Actual.bBlockActors;
     D.bSnapBlockPlayers = Actual.bBlockPlayers;
     D.bSnapProjTarget = Actual.bProjTarget;
+    if (IGPlus_HeldBall()) {
+        D.Vel = ST_ShockProj(Actual).IGPlus_FlightVel();
+        D.bSnapCollideActors = Actual.default.bCollideActors;
+        D.bSnapBlockActors = Actual.default.bBlockActors;
+        D.bSnapBlockPlayers = Actual.default.bBlockPlayers;
+    }
+}
+
+// A shock ball near a lift stands still with no collision between its moves
+// (IGPlus_LiftShot): for a beam it flies and collides like any other.
+function bool IGPlus_HeldBall() {
+    local ST_ShockProj B;
+
+    B = ST_ShockProj(Actual);
+    return B != none && B.IGPlus_Lift != none && B.IGPlus_Lift.bHeld;
+}
+
+// Leave the list on any destroy. Once enough destroyed actors wait for
+// cleanup, the engine sets every reference to them to None. A dead stand-in
+// left in the list then cut off every older one behind it, and their balls
+// and discs were no longer rewound.
+event Destroyed() {
+    if (IGPlus_Pure != none)
+        IGPlus_Pure.IGPlus_UnlinkProjDummy(self);
+    super.Destroyed();
 }
 
 event Tick(float DeltaTime) {
@@ -86,8 +115,9 @@ function CompStart(int Ping) {
     local int NewerIdx;
     
     local float TimeDelta, Alpha;
-    local vector TargetLoc;
+    local vector TargetLoc, SnapDelta;
     local float TargetCR, TargetCH;
+    local float MaxTravelDistSq;
 
     if (Actual == none || Actual.bDeleteMe)
         return;
@@ -113,7 +143,9 @@ function CompStart(int Ping) {
                     NewerSnap = Data[NewerIdx];
                     TimeDelta = NewerSnap.ServerTimeStamp - OlderSnap.ServerTimeStamp;
                     
-                    if (TimeDelta > 0.001 && VSize(NewerSnap.Loc - OlderSnap.Loc) / TimeDelta <= 5000)
+                    SnapDelta = NewerSnap.Loc - OlderSnap.Loc;
+                    MaxTravelDistSq = Square(5000.0 * TimeDelta);
+                    if (TimeDelta > 0.001 && (SnapDelta dot SnapDelta) <= MaxTravelDistSq)
                     {
                         Alpha = (TargetTimeStamp - OlderSnap.ServerTimeStamp) / TimeDelta;
                         TargetLoc = LerpVector(FClamp(Alpha, 0.0, 1.0), OlderSnap.Loc, NewerSnap.Loc);
@@ -187,6 +219,32 @@ function CompSwap(vector Loc, float CR, float CH, int HistoricalIndex) {
     
     SetCollision(HistData.bSnapCollideActors, HistData.bSnapBlockActors, HistData.bSnapBlockPlayers);
     bProjTarget = HistData.bSnapProjTarget;
+
+    bCompActive = true;
+}
+
+// Stand in for Actual at Loc with Actual's current collision (the
+// deterministic translocator's own disc, placed where its thrower saw it).
+function CompSwapAt(vector Loc) {
+    if (Actual == None || Actual.bDeleteMe || bCompActive)
+        return;
+
+    WasColliding = Actual.bCollideActors;
+    WasBlockingActors = Actual.bBlockActors;
+    WasBlockingPlayers = Actual.bBlockPlayers;
+    WasProjTarget = Actual.bProjTarget;
+
+    Actual.SetCollision(false, false, false);
+    Actual.bProjTarget = false;
+
+    SetLocation(Loc);
+    if (CollisionRadius != Actual.CollisionRadius || CollisionHeight != Actual.CollisionHeight)
+        SetCollisionSize(Actual.CollisionRadius, Actual.CollisionHeight);
+    if (IGPlus_HeldBall())
+        SetCollision(Actual.default.bCollideActors, Actual.default.bBlockActors, Actual.default.bBlockPlayers);
+    else
+        SetCollision(WasColliding, WasBlockingActors, WasBlockingPlayers);
+    bProjTarget = WasProjTarget;
 
     bCompActive = true;
 }

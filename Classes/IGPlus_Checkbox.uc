@@ -1,6 +1,41 @@
 class IGPlus_Checkbox extends UWindowCheckbox;
 
-var UWindowDialogControl NextSettingControl;
+var color EnabledTextColor;
+
+// Grayed out (UWindowCheckbox ignores clicks while disabled, and draws its
+// disabled box), text too.
+function SetDisabled(bool bNewDisabled) {
+	if (bNewDisabled == bDisabled)
+		return;
+	if (bNewDisabled) {
+		EnabledTextColor = TextColor;
+		TextColor.R = 128;
+		TextColor.G = 128;
+		TextColor.B = 128;
+	} else {
+		TextColor = EnabledTextColor;
+	}
+	bDisabled = bNewDisabled;
+}
+
+// Admin windows: a setting that another setting turns on or off. Locked, the
+// box shows what the game uses, grayed out, with LockHelp as its help. Open
+// again, it shows Stored, the value the window loaded, and its own help.
+// Save leaves a grayed-out box's key alone.
+function SetLock(bool bLock, bool bLockedValue, bool bStored, string Help, string LockHelp) {
+	if (bLock) {
+		bChecked = bLockedValue;
+		SetHelpText(LockHelp);
+		ToolTipString = LockHelp;
+		SetDisabled(true);
+	} else {
+		if (bDisabled)
+			bChecked = bStored;
+		SetHelpText(Help);
+		ToolTipString = Help;
+		SetDisabled(false);
+	}
+}
 
 function MouseLeave() {
 	super(UWindowDialogControl).MouseLeave();

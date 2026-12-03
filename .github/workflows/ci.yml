@@ -15,15 +15,15 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      - name: Download 469d Patch
+      - name: Download 469e Patch
         uses: robinraju/release-downloader@v1.9
         with:
           repository: "OldUnreal/UnrealTournamentPatches"
-          tag: "v469d"
-          fileName: "OldUnreal-UTPatch469d-Windows.zip"
+          tag: "v469e"
+          fileName: "OldUnreal-UTPatch469e-Windows-x86.zip"
           
       - name: Extract Patch
-        run: 7z x "OldUnreal-UTPatch469d-Windows.zip"
+        run: 7z x "OldUnreal-UTPatch469e-Windows-x86.zip"
 
       - name: Determine Package Name (updated)
         shell: pwsh
@@ -111,6 +111,14 @@ jobs:
           Replace-PackageName -SubDir:"/System/"  -FilePattern:"ACETweakList-$($repository).*" -Repo:"$($repository)" -Verbose
           Replace-PackageName -SubDir:"/Classes/" -FilePattern:"$($repository).upkg" -Repo:"$($repository)" -Verbose
           Replace-PackageName -SubDir:"/Classes/" -FilePattern:"*.uc" -Repo:"$($repository)" -Verbose
+
+          # README: the install lines name the release package (InstaGibPlus_11
+          # in the repo); name the package this build makes instead. The
+          # InstaGibPlus.ini mentions keep their name, it doesn't follow the package.
+          $Readme = "${{ env.PKG_NAME }}/README.md"
+          if (Test-Path -Path $Readme) {
+            (Get-Content -Path $Readme -Encoding UTF8) -replace "\b${{ github.event.repository.name }}_\w+","${{ env.PKG_NAME }}" | Set-Content -Path $Readme -Encoding UTF8
+          }
 
       - name: Extract Necessary Resources
         run: 7z x "${{ env.PKG_NAME }}/Build/Build*.zip"
@@ -468,3 +476,4 @@ jobs:
           prerelease: true
           files: Release/${{ env.PKG_NAME }}.zip
           tag_name: ${{ env.PREVIEW_VER }}
+          target_commitish: ${{ github.sha }}

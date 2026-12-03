@@ -6,8 +6,6 @@
 
 class ST_WarheadLauncher extends WarheadLauncher;
 
-var IGPlus_WeaponImplementation WImp;
-
 var WeaponSettingsRepl WSettings;
 
 simulated final function WeaponSettingsRepl FindWeaponSettings() {
@@ -25,14 +23,6 @@ simulated final function WeaponSettingsRepl GetWeaponSettings() {
 
 	WSettings = FindWeaponSettings();
 	return WSettings;
-}
-
-function PostBeginPlay()
-{
-	Super.PostBeginPlay();
-
-	ForEach AllActors(Class'IGPlus_WeaponImplementation', WImp)
-		break;		// Find master :D
 }
 
 function SetSwitchPriority(pawn Other)
@@ -72,7 +62,12 @@ simulated function PlaySelect() {
 	bForceAltFire = false;
 	bCanClientFire = false;
 	if ( !IsAnimating() || (AnimSequence != 'Select') )
-		PlayAnim('Select',GetWeaponSettings().WarheadSelectAnimSpeed(),0.0);
+		// Just joined: the weapon settings may not be here yet. A speed read
+		// from none is 0, the animation never ends and the weapon never fires.
+		if (GetWeaponSettings() != None)
+			PlayAnim('Select', GetWeaponSettings().WarheadSelectAnimSpeed(), 0.0);
+		else
+			PlayAnim('Select', 1.0, 0.0);
 	Owner.PlaySound(SelectSound, SLOT_Misc, Pawn(Owner).SoundDampening);	
 }
 

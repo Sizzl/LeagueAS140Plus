@@ -1,12 +1,14 @@
-class IGPlus_SettingsContent extends UMenuPageWindow;
+﻿class IGPlus_SettingsContent extends UMenuPageWindow;
 
 var ClientSettings Settings;
+
+var UWindowLabelControl Lbl_Header;
+var localized string HeaderText;
 
 var UWindowLabelControl Lbl_MoreInformation;
 var localized string MoreInformationText;
 
 // General
-	var UWindowLabelControl Lbl_General;
 	var localized string GeneralText;
 
 	var UWindowCheckbox Chk_ShootDead;
@@ -45,9 +47,6 @@ var localized string MoreInformationText;
 	var localized string SmoothFOVChangesText;
 	var localized string SmoothFOVChangesHelp;
 
-	var UWindowCheckbox Chk_NoSmoothing;
-	var localized string NoSmoothingText;
-	var localized string NoSmoothingHelp;
 
 	var UWindowCheckbox Chk_UseOldMouseInput;
 	var localized string UseOldMouseInputText;
@@ -65,28 +64,74 @@ var localized string MoreInformationText;
 	var localized string DesiredNetspeedText;
 	var localized string DesiredNetspeedHelp;
 
-	var IGPlus_EditControl Edit_FakeCAPInterval;
-	var localized string FakeCAPIntervalText;
-	var localized string FakeCAPIntervalHelp;
+
+	var UWindowCheckbox Chk_CameraCorrectionSmoothing;
+	var localized string CameraCorrectionSmoothingText;
+	var localized string CameraCorrectionSmoothingHelp;
+
+	var IGPlus_EditControl Edit_CameraCorrectionSmoothingTime;
+	var localized string CameraCorrectionSmoothingTimeText;
+	var localized string CameraCorrectionSmoothingTimeHelp;
+
+	var UWindowCheckbox Chk_SmoothLiftJump;
+	var localized string SmoothLiftJumpText;
+	var localized string SmoothLiftJumpHelp;
+
+	var UWindowCheckbox Chk_PredictedSwitching;
+	var localized string PredictedSwitchingText;
+	var localized string PredictedSwitchingHelp;
+
+	var UWindowCheckbox Chk_PredictedTranslocation;
+	var localized string PredictedTranslocationText;
+	var localized string PredictedTranslocationHelp;
+
+	var UWindowCheckbox Chk_PredictedDiscBoost;
+	var localized string PredictedDiscBoostText;
+	var localized string PredictedDiscBoostHelp;
+
+	var UWindowCheckbox Chk_SmoothDiscCorrections;
+	var localized string SmoothDiscCorrectionsText;
+	var localized string SmoothDiscCorrectionsHelp;
+	var UWindowLabelControl Lbl_SmoothDiscCorrectionsNote;
+	var localized string SmoothDiscCorrectionsNoteText;
+	var localized string SmoothDiscCorrectionsNoteHelp;
 
 // Advanced
-	var UWindowLabelControl Lbl_Advanced;
 	var localized string AdvancedText;
 
 	var UWindowCheckbox Chk_LogClientMessages;
 	var localized string LogClientMessagesText;
 	var localized string LogClientMessagesHelp;
 
+	var UWindowCheckbox Chk_DemoShowClientMessages;
+	var localized string DemoShowClientMessagesText;
+	var localized string DemoShowClientMessagesHelp;
+
 	var UWindowCheckbox Chk_DebugMovement;
 	var localized string DebugMovementText;
 	var localized string DebugMovementHelp;
 
+	var IGPlus_ComboBox Cmb_DebugDataDisplay;
+	var localized string DebugDataDisplayText;
+	var localized string DebugDataDisplayHelp;
+	var localized string DebugDataDisplayOff;
+	var localized string DebugDataDisplayConsole;
+	var localized string DebugDataDisplayScreen;
+
+	var IGPlus_ComboBox Cmb_FlipAnimationFix;
+	var localized string FlipAnimationFixText;
+	var localized string FlipAnimationFixHelp;
+	var localized string FlipAnimationFixOff;
+	var localized string FlipAnimationFixFinishFlip;
+
 	var UWindowCheckbox Chk_LocationOffsetFix;
 	var localized string LocationOffsetFixText;
 	var localized string LocationOffsetFixHelp;
+	var UWindowLabelControl Lbl_LocationOffsetFixNote;
+	var localized string LocationOffsetFixNoteText;
+	var localized string LocationOffsetFixNoteHelp;
 
 // NetStats
-	var UWindowLabelControl Lbl_NetStats;
 	var localized string NetStatsText;
 
 	var UWindowCheckbox Chk_EnableNetStats;
@@ -114,7 +159,6 @@ var localized string MoreInformationText;
 	var localized string NetStatsLocationHelp;
 
 // Auto Demo
-	var UWindowLabelControl Lbl_AutoDemo;
 	var localized string AutoDemoLblText;
 
 	var UWindowCheckbox Chk_AutoDemo;
@@ -134,12 +178,15 @@ var localized string MoreInformationText;
 	var localized string DemoCharHelp;
 
 // Force Models
-	var UWindowLabelControl Lbl_ForceModels;
 	var localized string ForceModelsLblText;
 
 	var UWindowCheckbox Chk_ForceModels;
 	var localized string ForceModelsText;
 	var localized string ForceModelsHelp;
+
+	var UWindowCheckbox Chk_DemoShowRealModels;
+	var localized string DemoShowRealModelsText;
+	var localized string DemoShowRealModelsHelp;
 
 	var IGPlus_ComboBox Cmb_DesiredSkin;
 	var localized string DesiredSkinText;
@@ -156,6 +203,20 @@ var localized string MoreInformationText;
 	var IGPlus_ComboBox Cmb_DesiredTeamSkinFemale;
 	var localized string DesiredTeamSkinFemaleText;
 	var localized string DesiredTeamSkinFemaleHelp;
+
+	var IGPlus_ComboBox Cmb_TeamColor;
+	var localized string TeamColorText;
+	var localized string TeamColorHelp;
+
+	var IGPlus_ComboBox Cmb_EnemyColor;
+	var localized string EnemyColorText;
+	var localized string EnemyColorHelp;
+
+	var localized string SkinColorDefault;
+	var localized string SkinColorRed;
+	var localized string SkinColorBlue;
+	var localized string SkinColorGreen;
+	var localized string SkinColorGold;
 
 	var localized string ForcedModelDefault;
 	var localized string ForcedModelAphex;
@@ -178,7 +239,6 @@ var localized string MoreInformationText;
 	var localized string ForcedModelXan;
 
 // SuperShockRifle
-	var UWindowLabelControl Lbl_SuperShockRifle;
 	var localized string SuperShockRifleText;
 
 	var IGPlus_ComboBox Cmb_cShockBeam;
@@ -229,8 +289,11 @@ var localized string MoreInformationText;
 	var localized string SSRRingTypeDefault;
 	var localized string SSRRingTypeTeamColored;
 
+	var IGPlus_ComboBox Cmb_HitEffectSource;
+	var localized string HitEffectSourceText;
+	var localized string HitEffectSourceHelp;
+
 // FPS
-	var UWindowLabelControl Lbl_FPS;
 	var localized string FPSLblText;
 
 	var UWindowHSliderControl HSld_FPSDetail;
@@ -252,17 +315,23 @@ var localized string MoreInformationText;
 	var localized string FPSLocationHelp;
 
 // Hit Sounds
-	var UWindowLabelControl Lbl_HitSounds;
 	var localized string HitSoundsLblText;
 
 	var IGPlus_ComboBox Cmb_HitSoundSource;
 	var localized string HitSoundSourceText;
 	var localized string HitSoundSourceHelp;
 
+	var IGPlus_ComboBox Cmb_HeadshotSource;
+	var localized string HeadshotSourceText;
+	var localized string HeadshotSourceHelp;
+
+	var UWindowCheckbox Chk_LostTradeNotification;
+	var localized string LostTradeNotificationText;
+	var localized string LostTradeNotificationHelp;
+
 	var localized string HitSourceServer;
 	var localized string HitSourceClient;
 
-	var UWindowLabelControl Lbl_EnemyHitSounds;
 	var localized string EnemyHitSoundsLblText;
 
 	var UWindowCheckbox Chk_EnableHitSounds;
@@ -281,7 +350,6 @@ var localized string MoreInformationText;
 	var localized string SelectedHitSoundText;
 	var localized string SelectedHitSoundHelp;
 
-	var UWindowLabelControl Lbl_TeamHitSounds;
 	var localized string TeamHitSoundsLblText;
 
 	var UWindowCheckbox Chk_EnableTeamHitSounds;
@@ -301,7 +369,6 @@ var localized string MoreInformationText;
 	var localized string SelectedTeamHitSoundHelp;
 
 // Kill Cam
-	var UWindowLabelControl Lbl_KillCam;
 	var localized string KillCamLblText;
 
 	var UWindowCheckbox Chk_EnableKillCam;
@@ -313,7 +380,6 @@ var localized string MoreInformationText;
 	var localized string KillCamMinDelayHelp;
 
 // Kill Feed
-	var UWindowLabelControl Lbl_KillFeed;
 	var localized string KillFeedLblText;
 
 	var UWindowCheckbox Chk_EnableKillFeed;
@@ -333,7 +399,6 @@ var localized string MoreInformationText;
 	var localized string KillFeedLocationHelp;
 
 // Hit Marker
-	var UWindowLabelControl Lbl_HitMarker;
 	var localized string HitMarkerLblText;
 
 	var IGPlus_ComboBox Cmb_HitMarkerSource;
@@ -395,8 +460,18 @@ var localized string MoreInformationText;
 	var localized string HitMarkerTeamColorBText;
 	var localized string HitMarkerTeamColorBHelp;
 
+// Damage Numbers
+	var localized string DamageNumbersLblText;
+
+	var IGPlus_EditControl Edit_DamageNumberDuration;
+	var localized string DamageNumberDurationText;
+	var localized string DamageNumberDurationHelp;
+
+	var IGPlus_EditControl Edit_DamageNumberFade;
+	var localized string DamageNumberFadeText;
+	var localized string DamageNumberFadeHelp;
+
 // Crosshair Factory
-	var UWindowLabelControl Lbl_CrosshairFactory;
 	var localized string CrosshairFactoryText;
 
 	var UWindowCheckbox Chk_UseCrosshairFactory;
@@ -409,7 +484,6 @@ var localized string MoreInformationText;
 	var IGPlus_CrosshairSettingsDialog Wnd_CrosshairSettingsDialog;
 
 // Client-Side Animations
-	var UWindowLabelControl Lbl_ClientSideAnimations;
 	var localized string ClientSideAnimationsText;
 
 	var UWindowCheckbox Chk_BioUseClientSideAnimations;
@@ -423,6 +497,9 @@ var localized string MoreInformationText;
 	var UWindowCheckbox Chk_ShockProjectileUseClientSideAnimations;
 	var localized string ShockProjectileUseClientSideAnimationsText;
 	var localized string ShockProjectileUseClientSideAnimationsHelp;
+	var UWindowCheckbox Chk_PredictiveShockCombos;
+	var localized string PredictiveShockCombosText;
+	var localized string PredictiveShockCombosHelp;
 
 	var UWindowCheckbox Chk_PulseUseClientSideAnimations;
 	var localized string PulseUseClientSideAnimationsText;
@@ -436,6 +513,10 @@ var localized string MoreInformationText;
 	var localized string FlakUseClientSideAnimationsText;
 	var localized string FlakUseClientSideAnimationsHelp;
 
+	var UWindowCheckbox Chk_RocketUseClientSideAnimations;
+	var localized string RocketUseClientSideAnimationsText;
+	var localized string RocketUseClientSideAnimationsHelp;
+
 	var UWindowCheckbox Chk_SniperUseClientSideAnimations;
 	var localized string SniperUseClientSideAnimationsText;
 	var localized string SniperUseClientSideAnimationsHelp;
@@ -443,6 +524,9 @@ var localized string MoreInformationText;
 	var UWindowCheckbox Chk_TranslocatorUseClientSideAnimations;
 	var localized string TranslocatorUseClientSideAnimationsText;
 	var localized string TranslocatorUseClientSideAnimationsHelp;
+	var UWindowLabelControl Lbl_TranslocatorUseClientSideAnimationsNote;
+	var localized string TranslocatorUseClientSideAnimationsNoteText;
+	var localized string TranslocatorUseClientSideAnimationsNoteHelp;
 
 var float PaddingX;
 var float PaddingY;
@@ -450,9 +534,6 @@ var float LineSpacing;
 var float SeparatorSpacing;
 var float ControlOffset;
 var bool bLoadSucceeded;
-
-var UWindowDialogControl SettingControls;
-var UWindowDialogControl TemporaryControl;
 
 enum EEditControlType {
 	ECT_Text,
@@ -481,20 +562,6 @@ function ClientSettings FindSettingsObject() {
 	return none;
 }
 
-function InsertControl(UWindowDialogControl C) {
-	if (SettingControls != none)
-		C.SetPropertyText("NextSettingControl", string(SettingControls));
-	SettingControls = C;
-}
-
-function UWindowDialogControl NextControl(UWindowDialogControl C) {
-	if (C == none)
-		return none;
-
-	SetPropertyText("TemporaryControl", C.GetPropertyText("NextSettingControl"));
-	return TemporaryControl;
-}
-
 function UWindowCheckbox CreateCheckbox(string T, optional string HT) {
 	local UWindowCheckbox Chk;
 
@@ -505,8 +572,6 @@ function UWindowCheckbox CreateCheckbox(string T, optional string HT) {
 	Chk.SetFont(F_Normal);
 	Chk.Align = TA_Left;
 	ControlOffset += LineSpacing;
-
-	InsertControl(Chk);
 
 	return Chk;
 }
@@ -550,8 +615,6 @@ function IGPlus_EditControl CreateEditResizable(
 			break;
 	}
 
-	InsertControl(Edit);
-
 	return Edit;
 }
 
@@ -578,8 +641,6 @@ function UWindowLabelControl CreateLabel(string T, optional string HT) {
 	Lbl.Align = TA_Left;
 	ControlOffset += LineSpacing;
 
-	InsertControl(Lbl);
-
 	return Lbl;
 }
 
@@ -595,8 +656,6 @@ function UWindowLabelControl CreateSeparator(string T, optional string HT) {
 	Lbl.SetFont(F_Normal);
 	Lbl.Align = TA_Left;
 	ControlOffset += LineSpacing;
-
-	InsertControl(Lbl);
 
 	return Lbl;
 }
@@ -623,8 +682,6 @@ function IGPlus_ComboBox CreateComboBoxResizable(
 	Cmb.EditBoxMaxWidth = EditBoxMaxWidth;
 	Cmb.EditBoxWidthFraction = EditBoxWidthFraction;
 	ControlOffset += LineSpacing;
-
-	InsertControl(Cmb);
 
 	return Cmb;
 }
@@ -660,8 +717,6 @@ function UWindowHSliderControl CreateSlider(
 	HSld.SliderWidth = SliderWidth;
 	ControlOffset += LineSpacing;
 
-	InsertControl(HSld);
-
 	return HSld;
 }
 
@@ -678,8 +733,6 @@ function IGPlus_ScreenLocationControl CreateScreenLocation(
 	SLoc.Align = TA_Left;
 	ControlOffset += Height+4;
 
-	InsertControl(Sloc);
-
 	return Sloc;
 }
 
@@ -695,9 +748,15 @@ function IGPlus_Button CreateButton(
 	Btn.Align = TA_Left;
 	ControlOffset += LineSpacing;
 
-	InsertControl(Btn);
-
 	return Btn;
+}
+
+function SetUpSkinColorComboBox(IGPlus_ComboBox Cmb) {
+	Cmb.AddItem(SkinColorDefault);
+	Cmb.AddItem(SkinColorRed);
+	Cmb.AddItem(SkinColorBlue);
+	Cmb.AddItem(SkinColorGreen);
+	Cmb.AddItem(SkinColorGold);
 }
 
 function SetUpForcedModelComboBox(IGPlus_ComboBox Cmb) {
@@ -834,11 +893,15 @@ function Created() {
 	ControlOffset = PaddingY;
 	ControlWidth = WinWidth - 2*PaddingX;
 
+	Lbl_Header = CreateLabel(HeaderText);
+	Lbl_Header.Align = TA_Center;
+	Lbl_Header.SetFont(F_Bold);
+
 	Lbl_MoreInformation = CreateLabel(MoreInformationText);
 	Lbl_MoreInformation.Align = TA_Center;
 	Lbl_MoreInformation.SetFont(F_Bold);
 
-	Lbl_General = CreateSeparator(GeneralText);
+	CreateSeparator(GeneralText);
 	Chk_ShootDead = CreateCheckbox(ShootDeadText, ShootDeadHelp);
 	Chk_DoEndShot = CreateCheckbox(DoEndShotText, DoEndShotHelp);
 	Chk_UnlitSkins = CreateCheckbox(UnlitSkinsText, UnlitSkinsHelp);
@@ -848,29 +911,50 @@ function Created() {
 	Chk_AutoReady = CreateCheckbox(AutoReadyText, AutoReadyHelp);
 	Chk_ShowDeathReport = CreateCheckbox(ShowDeathReportText, ShowDeathReportHelp);
 	Chk_SmoothFOVChanges = CreateCheckbox(SmoothFOVChangesText, SmoothFOVChangesHelp);
-	Chk_NoSmoothing = CreateCheckbox(NoSmoothingText, NoSmoothingHelp);
 	Chk_UseOldMouseInput = CreateCheckbox(UseOldMouseInputText, UseOldMouseInputHelp);
 	Edit_MinDodgeClickTime = CreateEdit(ECT_Real, MinDodgeClickTimeText, MinDodgeClickTimeHelp, , 64);
 	Edit_DesiredNetUpdateRate = CreateEdit(ECT_Integer, DesiredNetUpdateRateText, DesiredNetUpdateRateHelp, 4, 32);
 	Edit_DesiredNetspeed = CreateEdit(ECT_Integer, DesiredNetspeedText, DesiredNetspeedHelp, , 64);
-	Edit_FakeCAPInterval = CreateEdit(ECT_Real, FakeCAPIntervalText, FakeCAPIntervalHelp, , 64);
+	Chk_CameraCorrectionSmoothing = CreateCheckbox(CameraCorrectionSmoothingText, CameraCorrectionSmoothingHelp);
+	Edit_CameraCorrectionSmoothingTime = CreateEdit(ECT_Real, CameraCorrectionSmoothingTimeText, CameraCorrectionSmoothingTimeHelp, , 64);
+	Chk_SmoothLiftJump = CreateCheckbox(SmoothLiftJumpText, SmoothLiftJumpHelp);
+	Chk_PredictedSwitching = CreateCheckbox(PredictedSwitchingText, PredictedSwitchingHelp);
+	Chk_PredictedTranslocation = CreateCheckbox(PredictedTranslocationText, PredictedTranslocationHelp);
+	Chk_PredictedDiscBoost = CreateCheckbox(PredictedDiscBoostText, PredictedDiscBoostHelp);
+	Chk_SmoothDiscCorrections = CreateCheckbox(SmoothDiscCorrectionsText, SmoothDiscCorrectionsHelp);
+	Lbl_SmoothDiscCorrectionsNote = CreateLabel("", SmoothDiscCorrectionsNoteHelp);
 
-	Lbl_ClientSideAnimations = CreateSeparator(ClientSideAnimationsText);
+	CreateSeparator(ClientSideAnimationsText);
 	Chk_BioUseClientSideAnimations = CreateCheckbox(BioUseClientSideAnimationsText, BioUseClientSideAnimationsHelp);
 	Chk_ShockBeamUseClientSideAnimations = CreateCheckbox(ShockBeamUseClientSideAnimationsText, ShockBeamUseClientSideAnimationsHelp);
 	Chk_ShockProjectileUseClientSideAnimations = CreateCheckbox(ShockProjectileUseClientSideAnimationsText, ShockProjectileUseClientSideAnimationsHelp);
+	Chk_PredictiveShockCombos = CreateCheckbox(PredictiveShockCombosText, PredictiveShockCombosHelp);
 	Chk_PulseUseClientSideAnimations = CreateCheckbox(PulseUseClientSideAnimationsText, PulseUseClientSideAnimationsHelp);
 	Chk_RipperUseClientSideAnimations = CreateCheckbox(RipperUseClientSideAnimationsText, RipperUseClientSideAnimationsHelp);
 	Chk_FlakUseClientSideAnimations = CreateCheckbox(FlakUseClientSideAnimationsText, FlakUseClientSideAnimationsHelp);
+	Chk_RocketUseClientSideAnimations = CreateCheckbox(RocketUseClientSideAnimationsText, RocketUseClientSideAnimationsHelp);
 	Chk_SniperUseClientSideAnimations = CreateCheckbox(SniperUseClientSideAnimationsText, SniperUseClientSideAnimationsHelp);
 	Chk_TranslocatorUseClientSideAnimations = CreateCheckbox(TranslocatorUseClientSideAnimationsText, TranslocatorUseClientSideAnimationsHelp);
+	Lbl_TranslocatorUseClientSideAnimationsNote = CreateLabel("", TranslocatorUseClientSideAnimationsNoteHelp);
 
-	Lbl_Advanced = CreateSeparator(AdvancedText);
+	CreateSeparator(AdvancedText);
 	Chk_LogClientMessages = CreateCheckbox(LogClientMessagesText, LogClientMessagesHelp);
+	Chk_DemoShowClientMessages = CreateCheckbox(DemoShowClientMessagesText, DemoShowClientMessagesHelp);
 	Chk_DebugMovement = CreateCheckbox(DebugMovementText, DebugMovementHelp);
-	Chk_LocationOffsetFix = CreateCheckbox(LocationOffsetFixText, LocationOffsetFixHelp);
+	Cmb_DebugDataDisplay = CreateComboBox(DebugDataDisplayText, DebugDataDisplayHelp, false, 150);
+	Cmb_DebugDataDisplay.AddItem(DebugDataDisplayOff);
+	Cmb_DebugDataDisplay.AddItem(DebugDataDisplayConsole);
+	Cmb_DebugDataDisplay.AddItem(DebugDataDisplayScreen);
+	Cmb_FlipAnimationFix = CreateComboBox(FlipAnimationFixText, FlipAnimationFixHelp, false, 150);
+	Cmb_FlipAnimationFix.AddItem(FlipAnimationFixOff);
+	Cmb_FlipAnimationFix.AddItem(FlipAnimationFixFinishFlip);
+	// Only 469a and 469b clients use it (bbPlayer.IGPlus_LOFActive).
+	if (class'bbPlayer'.static.IGPlus_LOFAvailable(GetPlayerOwner())) {
+		Chk_LocationOffsetFix = CreateCheckbox(LocationOffsetFixText, LocationOffsetFixHelp);
+		Lbl_LocationOffsetFixNote = CreateLabel("", LocationOffsetFixNoteHelp);
+	}
 
-	Lbl_NetStats = CreateSeparator(NetStatsText);
+	CreateSeparator(NetStatsText);
 	Chk_EnableNetStats = CreateCheckbox(EnableNetStatsText, EnableNetStatsHelp);
 	Chk_NetStatUnconfirmedTime = CreateCheckbox(NetStatUnconfirmedTimeText, NetStatUnconfirmedTimeHelp);
 	Chk_NetStatsLocationError = CreateCheckbox(NetStatsLocationErrorText, NetStatsLocationErrorHelp);
@@ -878,14 +962,15 @@ function Created() {
 	Edit_NetStatsWidth = CreateEdit(ECT_Integer, NetStatsWidthText, NetStatsWidthHelp, 4, 32);
 	SLoc_NetStatsLocation = CreateScreenLocation(100, NetStatsLocationText, NetStatsLocationHelp);
 
-	Lbl_AutoDemo = CreateSeparator(AutoDemoLblText);
+	CreateSeparator(AutoDemoLblText);
 	Chk_AutoDemo = CreateCheckbox(AutoDemoText, AutoDemoHelp);
 	Edit_DemoMask = CreateEditResizable(ECT_Text, DemoMaskText, 0.7, 100, MaxInt, DemoMaskHelp);
 	Edit_DemoPath = CreateEditResizable(ECT_Text, DemoPathText, 0.7, 100, MaxInt, DemoPathHelp);
 	Edit_DemoChar = CreateEdit(ECT_Text, DemoCharText, DemoCharHelp, 1, 14);
 
-	Lbl_ForceModels = CreateSeparator(ForceModelsLblText);
+	CreateSeparator(ForceModelsLblText);
 	Chk_ForceModels = CreateCheckbox(ForceModelsText, ForceModelsHelp);
+	Chk_DemoShowRealModels = CreateCheckbox(DemoShowRealModelsText, DemoShowRealModelsHelp);
 	Cmb_DesiredSkin = CreateComboBox(DesiredSkinText, DesiredSkinHelp, false, 150);
 	Cmb_DesiredSkinFemale = CreateComboBox(DesiredSkinFemaleText, DesiredSkinFemaleHelp, false, 150);
 	Cmb_DesiredTeamSkin = CreateComboBox(DesiredTeamSkinText, DesiredTeamSkinHelp, false, 150);
@@ -894,8 +979,12 @@ function Created() {
 	SetUpForcedModelComboBox(Cmb_DesiredSkinFemale);
 	SetUpForcedModelComboBox(Cmb_DesiredTeamSkin);
 	SetUpForcedModelComboBox(Cmb_DesiredTeamSkinFemale);
+	Cmb_TeamColor = CreateComboBox(TeamColorText, TeamColorHelp, false, 150);
+	Cmb_EnemyColor = CreateComboBox(EnemyColorText, EnemyColorHelp, false, 150);
+	SetUpSkinColorComboBox(Cmb_TeamColor);
+	SetUpSkinColorComboBox(Cmb_EnemyColor);
 
-	Lbl_SuperShockRifle = CreateSeparator(SuperShockRifleText);
+	CreateSeparator(SuperShockRifleText);
 	Cmb_cShockBeam = CreateComboBox(cShockBeamText, cShockBeamHelp, false, 150);
 	Cmb_cShockBeam.AddItem(cShockBeamDefault);
 	Cmb_cShockBeam.AddItem(cShockBeamTeamColored);
@@ -914,39 +1003,44 @@ function Created() {
 	Cmb_SSRRingType.AddItem(SSRRingTypeNone);
 	Cmb_SSRRingType.AddItem(SSRRingTypeDefault);
 	Cmb_SSRRingType.AddItem(SSRRingTypeTeamColored);
+	Cmb_HitEffectSource = CreateComboBox(HitEffectSourceText, HitEffectSourceHelp, false, 150);
+	SetUpHitSourceComboBox(Cmb_HitEffectSource);
 
-	Lbl_FPS = CreateSeparator(FPSLblText);
+	CreateSeparator(FPSLblText);
 	HSld_FPSDetail = CreateSlider(-1, 3, 1, FPSDetailText, FPSDetailHelp, 150);
 	Edit_FPSCounterSmoothingStrength = CreateEdit(ECT_Integer, FPSCounterSmoothingStrengthText, FPSCounterSmoothingStrengthHelp, , 64);
 	SLoc_FPSLocation = CreateScreenLocation(100, FPSLocationText, FPSLocationHelp);
 
-	Lbl_HitSounds = CreateSeparator(HitSoundsLblText);
+	CreateSeparator(HitSoundsLblText);
 	Cmb_HitSoundSource = CreateComboBox(HitSoundSourceText, HitSoundSourceHelp, false, 150);
 	SetUpHitSourceComboBox(Cmb_HitSoundSource);
+	Cmb_HeadshotSource = CreateComboBox(HeadshotSourceText, HeadshotSourceHelp, false, 150);
+	SetUpHitSourceComboBox(Cmb_HeadshotSource);
+	Chk_LostTradeNotification = CreateCheckbox(LostTradeNotificationText, LostTradeNotificationHelp);
 
-	Lbl_EnemyHitSounds = CreateSeparator(EnemyHitSoundsLblText);
+	CreateSeparator(EnemyHitSoundsLblText);
 	Chk_EnableHitSounds = CreateCheckbox(EnableHitSoundsText, EnableHitSoundsHelp);
 	Chk_HitSoundPitchShift = CreateCheckbox(HitSoundPitchShiftText, HitSoundPitchShiftHelp);
 	Edit_HitSoundVolume = CreateEdit(ECT_Real, HitSoundVolumeText, HitSoundVolumeHelp, , 64);
 	Cmb_SelectedHitSound = CreateComboBox(SelectedHitSoundText, SelectedHitSoundHelp, true, 150);
 
-	Lbl_TeamHitSounds = CreateSeparator(TeamHitSoundsLblText);
+	CreateSeparator(TeamHitSoundsLblText);
 	Chk_EnableTeamHitSounds = CreateCheckbox(EnableTeamHitSoundsText, EnableTeamHitSoundsHelp);
 	Chk_HitSoundTeamPitchShift = CreateCheckbox(HitSoundTeamPitchShiftText, HitSoundTeamPitchShiftHelp);
 	Edit_HitSoundTeamVolume = CreateEdit(ECT_Real, HitSoundTeamVolumeText, HitSoundTeamVolumeHelp, , 64);
 	Cmb_SelectedTeamHitSound = CreateComboBox(SelectedTeamHitSoundText, SelectedTeamHitSoundHelp, true, 150);
 
-	Lbl_KillCam = CreateSeparator(KillCamLblText);
+	CreateSeparator(KillCamLblText);
 	Chk_EnableKillCam = CreateCheckbox(EnableKillCamText, EnableKillCamHelp);
 	Edit_KillCamMinDelay = CreateEdit(ECT_Real, KillCamMinDelayText, KillCamMinDelayHelp, , 64);
 
-	Lbl_KillFeed = CreateSeparator(KillFeedLblText);
+	CreateSeparator(KillFeedLblText);
 	Chk_EnableKillFeed = CreateCheckbox(EnableKillFeedText, EnableKillFeedHelp);
 	Edit_KillFeedSpeed = CreateEdit(ECT_Real, KillFeedSpeedText, KillFeedSpeedHelp, , 64);
 	Edit_KillFeedScale = CreateEdit(ECT_Real, KillFeedScaleText, KillFeedScaleHelp, , 64);
 	SLoc_KillFeedLocation = CreateScreenLocation(100, KillFeedLocationText, KillFeedLocationHelp);
 
-	Lbl_HitMarker = CreateSeparator(HitMarkerLblText);
+	CreateSeparator(HitMarkerLblText);
 	Cmb_HitMarkerSource = CreateComboBox(HitMarkerSourceText, HitMarkerSourceHelp, false, 150);
 	SetUpHitSourceComboBox(Cmb_HitMarkerSource);
 	Cmb_HitMarkerColorMode = CreateComboBox(HitMarkerColorModeText, HitMarkerColorModeHelp, false, 150);
@@ -966,7 +1060,11 @@ function Created() {
 	HSld_HitMarkerTeamColorG = CreateSlider(0, 255, 1, HitMarkerTeamColorGText, HitMarkerTeamColorGHelp, 150);
 	HSld_HitMarkerTeamColorB = CreateSlider(0, 255, 1, HitMarkerTeamColorBText, HitMarkerTeamColorBHelp, 150);
 
-	Lbl_CrosshairFactory = CreateSeparator(CrosshairFactoryText);
+	CreateSeparator(DamageNumbersLblText);
+	Edit_DamageNumberDuration = CreateEdit(ECT_Real, DamageNumberDurationText, DamageNumberDurationHelp, , 64);
+	Edit_DamageNumberFade = CreateEdit(ECT_Real, DamageNumberFadeText, DamageNumberFadeHelp, , 64);
+
+	CreateSeparator(CrosshairFactoryText);
 	Chk_UseCrosshairFactory = CreateCheckbox(UseCrosshairFactoryText, UseCrosshairFactoryHelp);
 	Btn_CrosshairSettings = CreateButton(CrosshairSettingsText);
 
@@ -984,19 +1082,18 @@ function AfterCreate() {
 
 function BeforePaint(Canvas C, float X, float Y) {
 	local float WndWidth;
-	local UWindowDialogControl DC;
+	local UWindowWindow W;
 
 	super.BeforePaint(C, X, Y);
 
 	WndWidth = WinWidth - 2*PaddingX;
 
-	for (DC = SettingControls; DC != none; DC = NextControl(DC)) {
-		switch(DC.Class.Name) {
-			case 'IGPlus_Checkbox': DC.SetSize(WndWidth, 1); break;
-			default:
-				DC.SetSize(WndWidth, DC.WinHeight);
-				break;
-		}
+	// Every child of this page is a settings control.
+	for (W = FirstChildWindow; W != none; W = W.NextSiblingWindow) {
+		if (W.IsA('IGPlus_Checkbox'))
+			W.SetSize(WndWidth, 1);
+		else
+			W.SetSize(WndWidth, W.WinHeight);
 	}
 }
 
@@ -1028,16 +1125,29 @@ function Load() {
 	Chk_AutoReady.bChecked = Settings.bAutoReady;
 	Chk_ShowDeathReport.bChecked = Settings.bShowDeathReport;
 	Chk_SmoothFOVChanges.bChecked = Settings.bSmoothFOVChanges;
-	Chk_NoSmoothing.bChecked = Settings.bNoSmoothing;
 	Chk_UseOldMouseInput.bChecked = Settings.bUseOldMouseInput;
 	Edit_MinDodgeClickTime.SetValue(string(Settings.MinDodgeClickTime));
 	Edit_DesiredNetUpdateRate.SetValue(string(int(Settings.DesiredNetUpdateRate)));
 	Edit_DesiredNetspeed.SetValue(string(Settings.DesiredNetspeed));
-	Edit_FakeCAPInterval.SetValue(string(Settings.FakeCAPInterval));
+	Chk_CameraCorrectionSmoothing.bChecked = Settings.bCameraCorrectionSmoothing;
+	Edit_CameraCorrectionSmoothingTime.SetValue(string(Settings.CameraCorrectionSmoothingTime));
+	Chk_SmoothLiftJump.bChecked = Settings.bSmoothLiftJump;
+	Chk_PredictedSwitching.bChecked = Settings.bPredictedSwitching;
+	Chk_PredictedTranslocation.bChecked = Settings.bPredictedTranslocation;
+	Chk_PredictedDiscBoost.bChecked = Settings.bPredictedDiscBoost;
+	Chk_SmoothDiscCorrections.bChecked = Settings.bSmoothDiscCorrections;
 
 	Chk_LogClientMessages.bChecked = Settings.bLogClientMessages;
+	Chk_DemoShowClientMessages.bChecked = Settings.bDemoShowClientMessages;
 	Chk_DebugMovement.bChecked = Settings.bDebugMovement;
-	Chk_LocationOffsetFix.bChecked = Settings.bEnableLocationOffsetFix;
+	Cmb_DebugDataDisplay.SetSelectedIndex(Clamp(Settings.DebugDataDisplay, 0, 2));
+	// Two choices: Off, and Finish Flip (FAF_Instant from older settings counts as Finish Flip).
+	if (Settings.FlipAnimationFix == FAF_Off)
+		Cmb_FlipAnimationFix.SetSelectedIndex(0);
+	else
+		Cmb_FlipAnimationFix.SetSelectedIndex(1);
+	if (Chk_LocationOffsetFix != None)
+		Chk_LocationOffsetFix.bChecked = Settings.bEnableLocationOffsetFix;
 
 	Chk_EnableNetStats.bChecked = Settings.bEnableNetStats;
 	Chk_NetStatUnconfirmedTime.bChecked = Settings.bNetStatsUnconfirmedTime;
@@ -1052,10 +1162,13 @@ function Load() {
 	Edit_DemoChar.SetValue(Settings.DemoChar);
 
 	Chk_ForceModels.bChecked = Settings.bForceModels;
+	Chk_DemoShowRealModels.bChecked = Settings.bDemoShowRealModels;
 	Cmb_DesiredSkin.SetSelectedIndex(Clamp(Settings.DesiredSkin + 1, 0, 18));
 	Cmb_DesiredSkinFemale.SetSelectedIndex(Clamp(Settings.DesiredSkinFemale + 1, 0, 18));
 	Cmb_DesiredTeamSkin.SetSelectedIndex(Clamp(Settings.DesiredTeamSkin + 1, 0, 18));
 	Cmb_DesiredTeamSkinFemale.SetSelectedIndex(Clamp(Settings.DesiredTeamSkinFemale + 1, 0, 18));
+	Cmb_TeamColor.SetSelectedIndex(Clamp(Settings.TeamColor + 1, 0, 4));
+	Cmb_EnemyColor.SetSelectedIndex(Clamp(Settings.EnemyColor + 1, 0, 4));
 
 	Cmb_cShockBeam.SetSelectedIndex(Clamp(Settings.cShockBeam - 1, 0, 3));
 	Chk_HideOwnBeam.bChecked = Settings.bHideOwnBeam;
@@ -1066,6 +1179,7 @@ function Load() {
 	Cmb_BeamOriginMode.SetSelectedIndex(Clamp(Settings.BeamOriginMode, 0, 1));
 	Cmb_BeamDestinationMode.SetSelectedIndex(Clamp(Settings.BeamDestinationMode, 0, 1));
 	Cmb_SSRRingType.SetSelectedIndex(Clamp(Settings.SSRRingType, 0, 2));
+	Cmb_HitEffectSource.SetSelectedIndex(Clamp(Settings.HitEffectSource, 0, 1));
 
 	if (Settings.bShowFPS)
 		HSld_FPSDetail.SetValue(Settings.FPSDetail);
@@ -1076,6 +1190,8 @@ function Load() {
 	SLoc_FPSLocation.SetLocation(Settings.FPSLocationX, Settings.FPSLocationY);
 
 	Cmb_HitSoundSource.SetSelectedIndex(Clamp(Settings.HitSoundSource, 0, 1));
+	Cmb_HeadshotSource.SetSelectedIndex(Clamp(Settings.HeadshotSource, 0, 1));
+	Chk_LostTradeNotification.bChecked = Settings.bLostTradeNotification;
 
 	Chk_EnableHitSounds.bChecked = Settings.bEnableHitSounds;
 	Chk_HitSoundPitchShift.bChecked = Settings.bHitSoundPitchShift;
@@ -1112,18 +1228,137 @@ function Load() {
 	HSld_HitMarkerTeamColorG.SetValue(Settings.HitMarkerTeamColor.G);
 	HSld_HitMarkerTeamColorB.SetValue(Settings.HitMarkerTeamColor.B);
 
+	Edit_DamageNumberDuration.SetValue(string(Settings.DamageNumberDuration));
+	Edit_DamageNumberFade.SetValue(string(Settings.DamageNumberFade));
+
 	Chk_UseCrosshairFactory.bChecked = Settings.bUseCrosshairFactory;
 
 	Chk_BioUseClientSideAnimations.bChecked = Settings.bBioUseClientSideAnimations;
 	Chk_ShockBeamUseClientSideAnimations.bChecked = Settings.bShockBeamUseClientSideAnimations;
 	Chk_ShockProjectileUseClientSideAnimations.bChecked = Settings.bShockProjectileUseClientSideAnimations;
+	Chk_PredictiveShockCombos.bChecked = Settings.bPredictiveShockCombos;
 	Chk_PulseUseClientSideAnimations.bChecked = Settings.bPulseUseClientSideAnimations;
 	Chk_RipperUseClientSideAnimations.bChecked = Settings.bRipperUseClientSideAnimations;
 	Chk_FlakUseClientSideAnimations.bChecked = Settings.bFlakUseClientSideAnimations;
+	Chk_RocketUseClientSideAnimations.bChecked = Settings.bRocketUseClientSideAnimations;
 	Chk_SniperUseClientSideAnimations.bChecked = Settings.bSniperUseClientSideAnimations;
 	Chk_TranslocatorUseClientSideAnimations.bChecked = Settings.bTranslocatorUseClientSideAnimations;
 
+	LoadDeterministicTranslocator();
+	LoadOtherPlayersDrawing();
+	LoadForcedSettings();
+
 	bLoadSucceeded = true;
+}
+
+// On a server, gray out what its translocator doesn't use, with the reason
+// under it. Elsewhere (menu, offline) nothing is known: all stay open.
+// Gray out what the server forces (mode 1 or 2). Runs after
+// LoadDeterministicTranslocator: its two boxes only get grayed out here, never
+// opened again. The window stays open across servers, so every other box a
+// server doesn't force is opened again.
+function LoadForcedSettings() {
+	local bbPlayer P;
+
+	P = bbPlayer(GetPlayerOwner());
+	LockIfForced(Chk_ShootDead, "bShootDead", P);
+	LockIfForced(Chk_DoEndShot, "bDoEndShot", P);
+	LockIfForced(Chk_UnlitSkins, "bUnlitSkins", P);
+	LockIfForced(Chk_NoOwnFootsteps, "bNoOwnFootsteps", P);
+	LockIfForced(Chk_ReduceEyeHeightInAir, "bReduceEyeHeightInAir", P);
+	LockIfForced(Chk_AllowWeaponShake, "bAllowWeaponShake", P);
+	LockIfForced(Chk_AutoReady, "bAutoReady", P);
+	LockIfForced(Chk_ShowDeathReport, "bShowDeathReport", P);
+	LockIfForced(Chk_SmoothFOVChanges, "bSmoothFOVChanges", P);
+	LockIfForced(Chk_UseOldMouseInput, "bUseOldMouseInput", P);
+	LockIfForced(Chk_CameraCorrectionSmoothing, "bCameraCorrectionSmoothing", P);
+	LockIfForced(Chk_SmoothLiftJump, "bSmoothLiftJump", P);
+	LockIfForced(Chk_PredictedSwitching, "bPredictedSwitching", P);
+	LockIfForced(Chk_PredictedTranslocation, "bPredictedTranslocation", P);
+	LockIfForced(Chk_PredictedDiscBoost, "bPredictedDiscBoost", P);
+	LockIfForced(Chk_SmoothDiscCorrections, "bSmoothDiscCorrections", P, true);
+	LockIfForced(Chk_LogClientMessages, "bLogClientMessages", P);
+	LockIfForced(Chk_DemoShowClientMessages, "bDemoShowClientMessages", P);
+	LockIfForced(Chk_DebugMovement, "bDebugMovement", P);
+	if (Chk_LocationOffsetFix != None)
+		LockIfForced(Chk_LocationOffsetFix, "bEnableLocationOffsetFix", P, true);
+	LockIfForced(Chk_EnableNetStats, "bEnableNetStats", P);
+	LockIfForced(Chk_NetStatUnconfirmedTime, "bNetStatsUnconfirmedTime", P);
+	LockIfForced(Chk_NetStatsLocationError, "bNetStatsLocationError", P);
+	LockIfForced(Chk_NetStatsFrameTime, "bNetStatsFrameTime", P);
+	LockIfForced(Chk_AutoDemo, "bAutoDemo", P);
+	LockIfForced(Chk_ForceModels, "bForceModels", P);
+	LockIfForced(Chk_DemoShowRealModels, "bDemoShowRealModels", P);
+	LockIfForced(Chk_HideOwnBeam, "bHideOwnBeam", P);
+	LockIfForced(Chk_BeamEnableLight, "bBeamEnableLight", P);
+	LockIfForced(Chk_EnableHitSounds, "bEnableHitSounds", P);
+	LockIfForced(Chk_HitSoundPitchShift, "bHitSoundPitchShift", P);
+	LockIfForced(Chk_EnableTeamHitSounds, "bEnableTeamHitSounds", P);
+	LockIfForced(Chk_HitSoundTeamPitchShift, "bHitSoundTeamPitchShift", P);
+	LockIfForced(Chk_EnableKillCam, "bEnableKillCam", P);
+	LockIfForced(Chk_EnableKillFeed, "bEnableKillFeed", P);
+	LockIfForced(Chk_EnableHitMarker, "bEnableHitMarker", P);
+	LockIfForced(Chk_EnableTeamHitMarker, "bEnableTeamHitMarker", P);
+	LockIfForced(Chk_UseCrosshairFactory, "bUseCrosshairFactory", P);
+	LockIfForced(Chk_BioUseClientSideAnimations, "bBioUseClientSideAnimations", P);
+	LockIfForced(Chk_ShockBeamUseClientSideAnimations, "bShockBeamUseClientSideAnimations", P);
+	LockIfForced(Chk_ShockProjectileUseClientSideAnimations, "bShockProjectileUseClientSideAnimations", P);
+	LockIfForced(Chk_PredictiveShockCombos, "bPredictiveShockCombos", P);
+	LockIfForced(Chk_PulseUseClientSideAnimations, "bPulseUseClientSideAnimations", P);
+	LockIfForced(Chk_RipperUseClientSideAnimations, "bRipperUseClientSideAnimations", P);
+	LockIfForced(Chk_FlakUseClientSideAnimations, "bFlakUseClientSideAnimations", P);
+	LockIfForced(Chk_RocketUseClientSideAnimations, "bRocketUseClientSideAnimations", P);
+	LockIfForced(Chk_SniperUseClientSideAnimations, "bSniperUseClientSideAnimations", P);
+	LockIfForced(Chk_TranslocatorUseClientSideAnimations, "bTranslocatorUseClientSideAnimations", P, true);
+}
+
+function LockIfForced(UWindowCheckbox Chk, string Key, bbPlayer P, optional bool bOnlyGrayOut) {
+	local bool bForced;
+
+	bForced = P != none && P.IGPlus_IsForcedSetting(Key);
+	if (bForced || bOnlyGrayOut == false)
+		IGPlus_Checkbox(Chk).SetDisabled(bForced);
+}
+
+// On a server that draws the other players with Tick Interpolation, Location
+// Offset Fix is never used (bbPlayer.IGPlus_TI_Use): grayed out with a note
+// that says why. Its value stays as it is. Runs before LoadForcedSettings.
+function LoadOtherPlayersDrawing() {
+	local bbPlayer P;
+	local bool bOwnWay;
+
+	if (Chk_LocationOffsetFix == None)
+		return;
+	P = bbPlayer(GetPlayerOwner());
+	bOwnWay = P != None && P.Level.NetMode == NM_Client
+		&& P.IGPlus_EnableTickInterp;
+	IGPlus_Checkbox(Chk_LocationOffsetFix).SetDisabled(bOwnWay);
+	Lbl_LocationOffsetFixNote.SetText("");
+	if (bOwnWay) {
+		Lbl_LocationOffsetFixNote.SetText(LocationOffsetFixNoteText);
+		Lbl_LocationOffsetFixNote.SetHelpText(LocationOffsetFixNoteText);
+	}
+}
+
+function LoadDeterministicTranslocator() {
+	local bbPlayer P;
+	local bool bDet, bNoDet;
+
+	P = bbPlayer(GetPlayerOwner());
+	if (P != None && P.Level.NetMode == NM_Client) {
+		bDet = P.IGPlus_DetTranslocator;
+		bNoDet = !bDet;
+	}
+
+	IGPlus_Checkbox(Chk_TranslocatorUseClientSideAnimations).SetDisabled(bDet);
+	Lbl_TranslocatorUseClientSideAnimationsNote.SetText("");
+	if (bDet)
+		Lbl_TranslocatorUseClientSideAnimationsNote.SetText(TranslocatorUseClientSideAnimationsNoteText);
+
+	IGPlus_Checkbox(Chk_SmoothDiscCorrections).SetDisabled(bNoDet);
+	Lbl_SmoothDiscCorrectionsNote.SetText("");
+	if (bNoDet)
+		Lbl_SmoothDiscCorrectionsNote.SetText(SmoothDiscCorrectionsNoteText);
 }
 
 function Save() {
@@ -1146,16 +1381,25 @@ function Save() {
 	Settings.bAutoReady = Chk_AutoReady.bChecked;
 	Settings.bShowDeathReport = Chk_ShowDeathReport.bChecked;
 	Settings.bSmoothFOVChanges = Chk_SmoothFOVChanges.bChecked;
-	Settings.bNoSmoothing = Chk_NoSmoothing.bChecked;
 	Settings.bUseOldMouseInput = Chk_UseOldMouseInput.bChecked;
 	Settings.MinDodgeClickTime = float(Edit_MinDodgeClickTime.GetValue());
 	Settings.DesiredNetUpdateRate = int(Edit_DesiredNetUpdateRate.GetValue());
 	Settings.DesiredNetspeed = int(Edit_DesiredNetspeed.GetValue());
-	Settings.FakeCAPInterval = float(Edit_FakeCAPInterval.GetValue());
+	Settings.bCameraCorrectionSmoothing = Chk_CameraCorrectionSmoothing.bChecked;
+	Settings.CameraCorrectionSmoothingTime = FMax(0.0, float(Edit_CameraCorrectionSmoothingTime.GetValue()));
+	Settings.bSmoothLiftJump = Chk_SmoothLiftJump.bChecked;
+	Settings.bPredictedSwitching = Chk_PredictedSwitching.bChecked;
+	Settings.bPredictedTranslocation = Chk_PredictedTranslocation.bChecked;
+	Settings.bPredictedDiscBoost = Chk_PredictedDiscBoost.bChecked;
+	Settings.bSmoothDiscCorrections = Chk_SmoothDiscCorrections.bChecked;
 
 	Settings.bLogClientMessages = Chk_LogClientMessages.bChecked;
+	Settings.bDemoShowClientMessages = Chk_DemoShowClientMessages.bChecked;
 	Settings.bDebugMovement = Chk_DebugMovement.bChecked;
-	Settings.bEnableLocationOffsetFix = Chk_LocationOffsetFix.bChecked;
+	Settings.DebugDataDisplay = Cmb_DebugDataDisplay.GetSelectedIndex();
+	Settings.FlipAnimationFix = Settings.IntToFlipAnimationFix(Cmb_FlipAnimationFix.GetSelectedIndex());
+	if (Chk_LocationOffsetFix != None)
+		Settings.bEnableLocationOffsetFix = Chk_LocationOffsetFix.bChecked;
 
 	Settings.bEnableNetStats = Chk_EnableNetStats.bChecked;
 	Settings.bNetStatsUnconfirmedTime = Chk_NetStatUnconfirmedTime.bChecked;
@@ -1170,10 +1414,13 @@ function Save() {
 	Settings.DemoChar = Edit_DemoChar.GetValue();
 
 	Settings.bForceModels = Chk_ForceModels.bChecked;
+	Settings.bDemoShowRealModels = Chk_DemoShowRealModels.bChecked;
 	Settings.DesiredSkin = Cmb_DesiredSkin.GetSelectedIndex() - 1;
 	Settings.DesiredSkinFemale = Cmb_DesiredSkinFemale.GetSelectedIndex() - 1;
 	Settings.DesiredTeamSkin = Cmb_DesiredTeamSkin.GetSelectedIndex() - 1;
 	Settings.DesiredTeamSkinFemale = Cmb_DesiredTeamSkinFemale.GetSelectedIndex() - 1;
+	Settings.TeamColor = Cmb_TeamColor.GetSelectedIndex() - 1;
+	Settings.EnemyColor = Cmb_EnemyColor.GetSelectedIndex() - 1;
 
 	Settings.cShockBeam = Cmb_cShockBeam.GetSelectedIndex() + 1;
 	Settings.bHideOwnBeam = Chk_HideOwnBeam.bChecked;
@@ -1184,6 +1431,7 @@ function Save() {
 	Settings.BeamOriginMode = Cmb_BeamOriginMode.GetSelectedIndex();
 	Settings.BeamDestinationMode = Cmb_BeamDestinationMode.GetSelectedIndex();
 	Settings.SSRRingType = Cmb_SSRRingType.GetSelectedIndex();
+	Settings.HitEffectSource = Settings.IntToHitEffectSource(Cmb_HitEffectSource.GetSelectedIndex());
 
 	if (HSld_FPSDetail.GetValue() == -1)
 		Settings.bShowFPS = false;
@@ -1195,6 +1443,8 @@ function Save() {
 	SLoc_FPSLocation.GetLocation(Settings.FPSLocationX, Settings.FPSLocationY);
 
 	Settings.HitSoundSource = Settings.IntToHitSoundSource(Cmb_HitSoundSource.GetSelectedIndex());
+	Settings.HeadshotSource = Settings.IntToHeadshotSource(Cmb_HeadshotSource.GetSelectedIndex());
+	Settings.bLostTradeNotification = Chk_LostTradeNotification.bChecked;
 
 	Settings.bEnableHitSounds = Chk_EnableHitSounds.bChecked;
 	Settings.bHitSoundPitchShift = Chk_HitSoundPitchShift.bChecked;
@@ -1231,14 +1481,19 @@ function Save() {
 	Settings.HitMarkerTeamColor.G = HSld_HitMarkerTeamColorG.GetValue();
 	Settings.HitMarkerTeamColor.B = HSld_HitMarkerTeamColorB.GetValue();
 
+	Settings.DamageNumberDuration = float(Edit_DamageNumberDuration.GetValue());
+	Settings.DamageNumberFade = float(Edit_DamageNumberFade.GetValue());
+
 	Settings.bUseCrosshairFactory = Chk_UseCrosshairFactory.bChecked;
 
 	Settings.bBioUseClientSideAnimations = Chk_BioUseClientSideAnimations.bChecked;
 	Settings.bShockBeamUseClientSideAnimations = Chk_ShockBeamUseClientSideAnimations.bChecked;
 	Settings.bShockProjectileUseClientSideAnimations = Chk_ShockProjectileUseClientSideAnimations.bChecked;
+	Settings.bPredictiveShockCombos = Chk_PredictiveShockCombos.bChecked;
 	Settings.bPulseUseClientSideAnimations = Chk_PulseUseClientSideAnimations.bChecked;
 	Settings.bRipperUseClientSideAnimations = Chk_RipperUseClientSideAnimations.bChecked;
 	Settings.bFlakUseClientSideAnimations = Chk_FlakUseClientSideAnimations.bChecked;
+	Settings.bRocketUseClientSideAnimations = Chk_RocketUseClientSideAnimations.bChecked;
 	Settings.bSniperUseClientSideAnimations = Chk_SniperUseClientSideAnimations.bChecked;
 	Settings.bTranslocatorUseClientSideAnimations = Chk_TranslocatorUseClientSideAnimations.bChecked;
 
@@ -1248,14 +1503,25 @@ function Save() {
 		P.UpdateReplicatedWeaponSetting("bBioUseClientSideAnimations", Chk_BioUseClientSideAnimations.bChecked);
 		P.UpdateReplicatedWeaponSetting("bShockBeamUseClientSideAnimations", Chk_ShockBeamUseClientSideAnimations.bChecked);
 		P.UpdateReplicatedWeaponSetting("bShockProjectileUseClientSideAnimations", Chk_ShockProjectileUseClientSideAnimations.bChecked);
+		P.UpdateReplicatedWeaponSetting("bPredictiveShockCombos", Chk_PredictiveShockCombos.bChecked);
 		P.UpdateReplicatedWeaponSetting("bPulseUseClientSideAnimations", Chk_PulseUseClientSideAnimations.bChecked);
 		P.UpdateReplicatedWeaponSetting("bRipperUseClientSideAnimations", Chk_RipperUseClientSideAnimations.bChecked);
 		P.UpdateReplicatedWeaponSetting("bFlakUseClientSideAnimations", Chk_FlakUseClientSideAnimations.bChecked);
+		P.UpdateReplicatedWeaponSetting("bRocketUseClientSideAnimations", Chk_RocketUseClientSideAnimations.bChecked);
 		P.UpdateReplicatedWeaponSetting("bSniperUseClientSideAnimations", Chk_SniperUseClientSideAnimations.bChecked);
 		P.UpdateReplicatedWeaponSetting("bTranslocatorUseClientSideAnimations", Chk_TranslocatorUseClientSideAnimations.bChecked);
+		P.UpdateReplicatedWeaponSetting("bPredictedSwitching", Chk_PredictedSwitching.bChecked);
+		P.UpdateReplicatedWeaponSetting("bPredictedTranslocation", Chk_PredictedTranslocation.bChecked);
+		P.UpdateReplicatedWeaponSetting("bPredictedDiscBoost", Chk_PredictedDiscBoost.bChecked);
+		P.UpdateReplicatedWeaponSetting("bReduceEyeHeightInAir", Chk_ReduceEyeHeightInAir.bChecked);
 	}
 
-	Settings.SaveConfig();
+	// Like the console commands: the ini keeps the player's own values and
+	// the server's forced values go back on.
+	if (P != none)
+		P.IGPlus_SaveSettings();
+	else
+		Settings.SaveConfig();
 }
 
 function SaveConfigs() {
@@ -1270,11 +1536,12 @@ function SaveConfigs() {
 	Settings.MenuWidth = Dialog.WinWidth;
 	Settings.MenuHeight = Dialog.WinHeight;
 
-	Settings.SaveConfig();
+	Settings.IGPlus_Save();
 }
 
 defaultproperties
 {
+	HeaderText="Client Settings"
 	MoreInformationText="Right-click on settings to get more information"
 
 	GeneralText="General"
@@ -1306,8 +1573,6 @@ defaultproperties
 		SmoothFOVChangesText="Smooth FOV Changes"
 		SmoothFOVChangesHelp="If checked, changes to your FOV are smoothed"
 
-		NoSmoothingText="Disable Mouse Smoothing"
-		NoSmoothingHelp="If checked, mouse movement is not smoothed at all"
 
 		UseOldMouseInputText="Use Old Mouse Input"
 		UseOldMouseInputHelp="If checked, mouse input is rounded like in v436, otherwise use v469-style mouse input"
@@ -1321,19 +1586,50 @@ defaultproperties
 		DesiredNetspeedText="Desired Netspeed"
 		DesiredNetspeedHelp="IG+ will try keeping your netspeed at this value, if the server allows"
 
-		FakeCAPIntervalText="Fake CAP Interval"
-		FakeCAPIntervalHelp="Server will acknowledge your movement every this many seconds"
+
+		CameraCorrectionSmoothingText="Camera-Only Correction Smoothing"
+		CameraCorrectionSmoothingHelp="Experimental. If checked, server corrections move you at once and only the camera eases to the new spot"
+		SmoothLiftJumpText="Smooth Lift Jump"
+		SmoothLiftJumpHelp="Experimental. When you jump or step off a moving lift, your view glides to where the server has you instead of snapping there a ping later"
+		PredictedSwitchingText="Predicted Weapon Switch"
+		PredictedSwitchingHelp="If checked, your weapon switches start the moment you press, where the server allows it. Off: switches start when the server answers, a ping later"
+		PredictedTranslocationText="Predicted Translocation"
+		PredictedTranslocationHelp="If checked, translocating moves you the moment you press, where the server allows it. Off: you move when the server's teleport arrives, a ping later"
+		PredictedDiscBoostText="Predicted Disc Boost"
+		PredictedDiscBoostHelp="If checked, your own shock beam, combos, shock balls, rockets, flak slugs and ripper alt blades push your own disc on your screen right away, where the server allows it. Off: the push shows when the server's arrives, a ping later"
+		SmoothDiscCorrectionsText="Smooth Disc Corrections"
+		SmoothDiscCorrectionsHelp="If checked, when the server moves your own disc a little (up to 64 units, or 320 after a hit), it glides there in a tenth of a second instead of jumping. Not through walls. Only with the Deterministic Translocator"
+		SmoothDiscCorrectionsNoteText="Grayed out: Deterministic Translocator is off"
+		SmoothDiscCorrectionsNoteHelp="Grayed out: Deterministic Translocator is off"
+
+		CameraCorrectionSmoothingTimeText="Camera Smoothing Time"
+		CameraCorrectionSmoothingTimeHelp="Seconds until a correction is (nearly) gone from the camera"
 
 	AdvancedText="Advanced"
 
 		LogClientMessagesText="Log Client Messages"
 		LogClientMessagesHelp="If checked, write client messages to log in addition to console"
 
+		DemoShowClientMessagesText="Demo Show Client Messages"
+		DemoShowClientMessagesHelp="If checked, show client messages during demo playback"
+
 		DebugMovementText="Trace Movement Input"
 		DebugMovementHelp="If checked, trace movement input to demo"
 
+		FlipAnimationFixText="Flip Animation Fix"
+		FlipAnimationFixHelp="What to do when another player's model would collapse into a small lump, the pancake\\nIt happens when the model blends out of the turned-over part of a forward dodge's flip\\nOff --> Nothing, as the game draws it\\nFinish Flip --> The model finishes its flip first, then blends on"
+		FlipAnimationFixOff="Off"
+		FlipAnimationFixFinishFlip="Finish Flip"
+		DebugDataDisplayText="Show Debug Data"
+		DebugDataDisplayHelp="Where debug data shows while it is on. It always goes to a file in your Logs folder\\nOff shows one line when debug data turns on and one when it turns off"
+		DebugDataDisplayOff="Off"
+		DebugDataDisplayConsole="Console"
+		DebugDataDisplayScreen="On Screen"
+
 		LocationOffsetFixText="Location Offset Fix"
 		LocationOffsetFixHelp="If checked, tries to work around a UT bug that prevents synchronized player locations "
+		LocationOffsetFixNoteText="Grayed out: Tick Interpolation is on"
+		LocationOffsetFixNoteHelp="Grayed out: Tick Interpolation is on"
 
 	NetStatsText="NetStats"
 
@@ -1374,6 +1670,9 @@ defaultproperties
 		ForceModelsText="Enable Forcing Skins"
 		ForceModelsHelp="If checked, enables forcing of skins of other players"
 
+		DemoShowRealModelsText="Show Real Skins In Demos"
+		DemoShowRealModelsHelp="If checked, demos show the skins players actually used, even if the recording player forced skins"
+
 		DesiredSkinText="Skin - Male Enemies"
 		DesiredSkinHelp="Which skin to use for enemies that use a male skin"
 
@@ -1385,6 +1684,18 @@ defaultproperties
 
 		DesiredTeamSkinFemaleText="Skin - Female Friendlies"
 		DesiredTeamSkinFemaleHelp="Which skin to use for team-mates that use a female skin"
+
+		TeamColorText="Color - Friendlies"
+		TeamColorHelp="Color of team-mates' skins. Team Color keeps their team's color."
+
+		EnemyColorText="Color - Enemies"
+		EnemyColorHelp="Color of enemies' skins. Team Color keeps their team's color."
+
+		SkinColorDefault="Team Color"
+		SkinColorRed="Red"
+		SkinColorBlue="Blue"
+		SkinColorGreen="Green"
+		SkinColorGold="Gold"
 
 		ForcedModelDefault="Do Not Force"
 		ForcedModelAphex="Aphex"
@@ -1443,6 +1754,9 @@ defaultproperties
 		SSRRingTypeText="Impact Effect"
 		SSRRingTypeHelp="Decides what effects to play where SSR shots end"
 
+		HitEffectSourceText="Hit Effect Source"
+		HitEffectSourceHelp="Controls when the impact effect of your rifle shows on a player you hit\\nServer --> Only for hits the server counted, but delayed by ping\\nClient --> Instantly, but may not be accurate\\nYour beam always shows at once. Only for the rifles of NextIG and NextSDOM"
+
 		SSRRingTypeNone="Nothing"
 		SSRRingTypeDefault="Default"
 		SSRRingTypeTeamColored="Team-Colored"
@@ -1468,6 +1782,12 @@ defaultproperties
 
 		HitSoundSourceText="Hit Source"
 		HitSoundSourceHelp="Controls where hit notifications originate from\\nServer --> No notifications for hits that werent, but delayed by ping\\nClient --> Instant notifications, but may not be accurate"
+
+		HeadshotSourceText="Headshot Source"
+		HeadshotSourceHelp="Controls when the Head Shot message of your sniper rifle plays\\nServer --> Only for headshot kills the server counted, but delayed by ping\\nClient --> Instantly, but may not be accurate\\nOnly for the rifle of NextSA"
+
+		LostTradeNotificationText="Lost Trade Notification"
+		LostTradeNotificationHelp="Shows Lost Trade when a killing hit of yours does not count\\nYou or your target were killed before your shot reached the server\\nOnly for the rifles of NextIG and NextSA on servers without trades"
 
 		HitSourceServer="Server"
 		HitSourceClient="Client"
@@ -1569,6 +1889,14 @@ defaultproperties
 		HitMarkerTeamColorBText="Color (Team) - Blue"
 		HitMarkerTeamColorBHelp="Blue color component of hit markers for team-mates"
 
+	DamageNumbersLblText="Damage Numbers"
+
+		DamageNumberDurationText="Damage Number Duration"
+		DamageNumberDurationHelp="Length of time in seconds to display damage numbers (clamped 0.1 to 10.0)"
+
+		DamageNumberFadeText="Damage Number Fade"
+		DamageNumberFadeHelp="Damage number fade curve, 1=linear, 2=quadratic, 3=cubic, etc. (clamped 1.0 to 10.0)"
+
 	CrosshairFactoryText="Crosshair Factory"
 
 		UseCrosshairFactoryText="Use Crosshair Factory"
@@ -1578,29 +1906,36 @@ defaultproperties
 
 	ClientSideAnimationsText="Ping Compensation Settings"
 
-		BioUseClientSideAnimationsText="Use Client-Side Animations for Bio Rifle"
+		BioUseClientSideAnimationsText="Client-Side Animations Bio Rifle"
 		BioUseClientSideAnimationsHelp="If checked, use client-side animations for Bio Rifle"
 
-		ShockBeamUseClientSideAnimationsText="Use Client-Side Animations for Shock Beam"
+		ShockBeamUseClientSideAnimationsText="Client-Side Animations Shock Beam"
 		ShockBeamUseClientSideAnimationsHelp="If checked, use client-side animations for Shock Beam"
 
-		ShockProjectileUseClientSideAnimationsText="Use Client-Side Animations for Shock Projectile"
+		ShockProjectileUseClientSideAnimationsText="Client-Side Animations Shock Projectile"
 		ShockProjectileUseClientSideAnimationsHelp="If checked, use client-side animations for Shock Projectile"
+		PredictiveShockCombosText="Predictive Shock Combos"
+		PredictiveShockCombosHelp="With both Shock client-side animations: your ball is shown where the server tests your beam, and your combos show the moment you hit. Off: the old client-side animations"
 
-		PulseUseClientSideAnimationsText="Use Client-Side Animations for Pulse Rifle"
+		PulseUseClientSideAnimationsText="Client-Side Animations Pulse Rifle"
 		PulseUseClientSideAnimationsHelp="If checked, use client-side animations for Pulse Rifle"
 
-		RipperUseClientSideAnimationsText="Use Client-Side Animations for Ripper"
+		RipperUseClientSideAnimationsText="Client-Side Animations Ripper"
 		RipperUseClientSideAnimationsHelp="If checked, use client-side animations for Ripper"
 
-		FlakUseClientSideAnimationsText="Use Client-Side Animations for Flak Cannon"
+		FlakUseClientSideAnimationsText="Client-Side Animations Flak Cannon"
 		FlakUseClientSideAnimationsHelp="If checked, use client-side animations for Flak Cannon"
 
-		SniperUseClientSideAnimationsText="Use Client-Side Animations for Sniper Rifle"
+		RocketUseClientSideAnimationsText="Client-Side Animations Rocket Launcher"
+		RocketUseClientSideAnimationsHelp="If checked, use client-side animations for Rocket Launcher"
+
+		SniperUseClientSideAnimationsText="Client-Side Animations Sniper Rifle"
 		SniperUseClientSideAnimationsHelp="If checked, use client-side animations for Sniper Rifle"
 
-		TranslocatorUseClientSideAnimationsText="Use Client-Side Animations for Translocator"
+		TranslocatorUseClientSideAnimationsText="Client-Side Animations Translocator"
 		TranslocatorUseClientSideAnimationsHelp="If checked, use client-side animations for Translocator"
+		TranslocatorUseClientSideAnimationsNoteText="Grayed out: Deterministic Translocator is on"
+		TranslocatorUseClientSideAnimationsNoteHelp="Grayed out: Deterministic Translocator is on"
 
 	PaddingX=20
 	PaddingY=20

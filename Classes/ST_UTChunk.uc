@@ -14,13 +14,27 @@ var WeaponSettingsRepl WSettings;
 var int ChunkIndex;
 
 var bool RandomSpread;
-var float R1, R2, R3, R4;
+var float R1, R2, R3, R4, RBounce;
 
 var bool bClientVisualOnly;
 
 var PlayerPawn InstigatingPlayer;
 
 var vector ExtrapolationDelta;
+
+// Push-Safe Aim from a moving lift (IGPlus_LiftShot): server, the flight
+// near the lift; clients, its speed, as it was sent held still.
+var IGPlus_LiftShot IGPlus_Lift;
+var vector IGPlus_HeldVelocity;
+// From a flak slug's blast, not the gun (server demo playback must not draw
+// it leaving the gun).
+var bool IGPlus_bFromSlug;
+// Where the ping catch-up started (sent: other players draw the chunk from
+// there, IGPlus_Glide). Server: its speed, the catch-up's length, and until
+// when a hit still sends other players the hit spot
+// (IGPlus_WeaponImplementationBase.IGPlus_SendSkippedPath).
+var vector IGPlus_SkipStart;
+var float IGPlus_SkipSpeed, IGPlus_SkipUntil, IGPlus_SkipCatchUp;
 
 simulated final function WeaponSettingsRepl FindWeaponSettings() {
 	local WeaponSettingsRepl S;
@@ -42,7 +56,9 @@ simulated final function WeaponSettingsRepl GetWeaponSettings() {
 replication
 {
 	reliable if ( Role == ROLE_Authority )
-		R1, R2, R3, R4;
+		R1, R2, R3, R4, RBounce;
+	reliable if ( Role == ROLE_Authority && bNetInitial )
+		ChunkIndex, IGPlus_HeldVelocity, IGPlus_bFromSlug, IGPlus_SkipStart;
 }
 
 simulated function float GetFRandValues()
@@ -87,7 +103,7 @@ simulated function PostBeginPlay() {
 		R2 = GetFRandValues();
 		R3 = GetFRandValues();
 		R4 = GetFRandValues();
-		
+		RBounce = GetFRandValues();
 	}
 	else
 	{
@@ -95,6 +111,7 @@ simulated function PostBeginPlay() {
 		R2 = FRand();
 		R3 = FRand();
 		R4 = FRand();
+		RBounce = FRand();
 	}
 
 	if (Role == ROLE_Authority) {
@@ -102,9 +119,9 @@ simulated function PostBeginPlay() {
 		
 		if (GetWeaponSettings().FlakChunkRandomSpread || (Chunkie != None && Chunkie.RandomSpread == True)) {
 			RandRot = Rotation;
-			RandRot.Pitch += R1 * 2000 - 1000;
-			RandRot.Yaw += R2 * 2000 - 1000;
-			RandRot.Roll += R3 * 2000 - 1000;
+			RandRot.Pitch += R1 * WSettings.FlakChunkRandomSpreadSize - WSettings.FlakChunkRandomSpreadSize * 0.5;
+			RandRot.Yaw += R2 * WSettings.FlakChunkRandomSpreadSize - WSettings.FlakChunkRandomSpreadSize * 0.5;
+			RandRot.Roll += R3 * WSettings.FlakChunkRandomSpreadSize - WSettings.FlakChunkRandomSpreadSize * 0.5;
 			Velocity = Vector(RandRot) * (Speed + (R4 * 200 - 100));
 		} else {
 			Velocity = vector(Rotation) * Speed;
@@ -126,38 +143,52 @@ simulated function PostBeginPlay() {
 simulated function PostNetBeginPlay()
 {
 	local PlayerPawn In;
-	local ST_UTChunk OtherChunk;
+	local ST_UTChunk FakeChunk;
 
 	super.PostNetBeginPlay();
 
+	class'IGPlus_Glide'.static.Begin(self, IGPlus_SkipStart,
+		bbPlayer(Instigator) != None && bbPlayer(Instigator).ClientWeaponSettingsData.bFlakUseClientSideAnimations);
+
 	if (GetWeaponSettings().FlakCompensatePing) {
 
-		if (bbPlayer(Instigator) != none && bbPlayer(Instigator).ClientWeaponSettingsData.bFlakUseClientSideAnimations == false){
+		if (bbPlayer(Instigator) != none && bbPlayer(Instigator).ClientWeaponSettingsData.bFlakUseClientSideAnimations == false) {
+			if (IGPlus_HeldVelocity == vect(0,0,0))
+				Disable('Tick');
 			return;
 		}
 
 		In = PlayerPawn(Instigator);
-        if (In != none && Viewport(In.Player) != none)
-            InstigatingPlayer = In;
+		if (In != none && Viewport(In.Player) != none && (bbPlayer(In) == none || bbPlayer(In).IGPlus_InDemoPlayback() == false))
+			InstigatingPlayer = In;
 
 		if (InstigatingPlayer != none) {
-			foreach AllActors(class'ST_UTChunk', OtherChunk)
-			{	
-				if (OtherChunk != self && OtherChunk.bClientVisualOnly)
+			// Find the matching fake chunk by index
+			foreach AllActors(class'ST_UTChunk', FakeChunk)
+			{
+				if (FakeChunk != self && FakeChunk.bClientVisualOnly && FakeChunk.ChunkIndex == ChunkIndex)
 				{
-					OtherChunk.bHidden = true;
-					
-					if (OtherChunk.Trail != None)
+					// Destroy the trail first
+					if (FakeChunk.Trail != None)
 					{
-						OtherChunk.Trail.Destroy();
-						OtherChunk.Trail = None;
+						FakeChunk.Trail.Destroy();
+						FakeChunk.Trail = None;
 					}
+					FakeChunk.bHidden = true;
 
-					OtherChunk.Destroy();
+					// On from our copy's spot, as our copy flew (IGPlus_OwnCopy):
+					// after a bounce that is falling, which also ends the
+					// lead move. A copy that came to rest: it rests there.
+					if (class'IGPlus_OwnCopy'.static.TakeOver(self, FakeChunk, IGPlus_HeldVelocity) == false)
+						SetPhysics(PHYS_None);
+					IGPlus_HeldVelocity = vect(0,0,0); // ours, not the server's start
+					// Pre-initialize ExtrapolationDelta so the first Tick doesn't cause a jump
+					ExtrapolationDelta = (Velocity * class'bbPlayer'.static.IGPlus_OwnProjLead(InstigatingPlayer));
+					break;
 				}
 			}
 		}
-	} else {
+	} else if (IGPlus_HeldVelocity == vect(0,0,0)) {
 		Disable('Tick');
 	}
 }
@@ -166,22 +197,39 @@ simulated event Tick(float Delta) {
     local vector NewXPolDelta;
     super.Tick(Delta);
 
+	// Sent held still from a moving lift (IGPlus_LiftShot): its speed came
+	// with it. A zero speed is not sent at all, so what is here is this
+	// class's own start-up guess (from its rotation): replace it.
+	if (IGPlus_HeldVelocity != vect(0,0,0) && Role < ROLE_Authority) {
+		if (Physics != PHYS_None) {
+			Velocity = IGPlus_HeldVelocity;
+			if (InstigatingPlayer != None)
+				ExtrapolationDelta = Velocity * class'bbPlayer'.static.IGPlus_OwnProjLead(InstigatingPlayer);
+		}
+		IGPlus_HeldVelocity = vect(0,0,0);
+		if (bCollideActors == false && bClientVisualOnly == false)
+			SetCollision(default.bCollideActors, default.bBlockActors, default.bBlockPlayers);
+	}
+
     if (InstigatingPlayer == none)
         return;
 
-    if (bbPlayer(InstigatingPlayer) != none && bbPlayer(InstigatingPlayer).zzbDemoPlayback)
+    if (bbPlayer(InstigatingPlayer) != none && bbPlayer(InstigatingPlayer).IGPlus_InDemoPlayback())
         return;
 
     // Extrapolate locally to compensate for ping
 	if (Physics == PHYS_Projectile) {
-		NewXPolDelta = (Velocity * (0.0005 * Level.TimeDilation * InstigatingPlayer.PlayerReplicationInfo.Ping));
-		MoveSmooth(NewXPolDelta - ExtrapolationDelta);
+		NewXPolDelta = (Velocity * class'bbPlayer'.static.IGPlus_OwnProjLead(InstigatingPlayer));
+		Move(NewXPolDelta - ExtrapolationDelta);
 		ExtrapolationDelta = NewXPolDelta;
 	}
 }
 
 function ProcessTouch (Actor Other, vector HitLocation)
 {
+	// A rewound copy (ping fast-forward) gets the crouch cut-off stock Touch gives real players
+	if (UTPlusDummy(Other) != None && UTPlusDummy(Other).AdjustHitLocation(HitLocation, Velocity) == false)
+		return;
 	// Physics for chunks is split into 3 phases:
 	// PHYS_Projectile -- immediately after being fired, default physics
 	// PHYS_Falling -- after hitting surface while in PHYS_Projectile
@@ -189,7 +237,11 @@ function ProcessTouch (Actor Other, vector HitLocation)
 
 	if (Physics == PHYS_None || bHidden)
 		return;
-	
+
+	// A rewound ball's stand-in (ping compensation): the ball it stands for.
+	if (ST_ProjectileDummy(Other) != None && ST_ProjectileDummy(Other).Actual != None)
+		Other = ST_ProjectileDummy(Other).Actual;
+
 	// For ShockProjectileBlockFlakChunk
     if (ShockProj(Other) != None && !Chunkie.WImp.WeaponSettings.ShockProjectileBlockFlakChunk)
         return;
@@ -203,7 +255,10 @@ function ProcessTouch (Actor Other, vector HitLocation)
 	if ((Chunk(Other) == None) && ((Physics == PHYS_Falling) || (Other != Instigator))) {
 		speed = VSize(Velocity);
 		if (speed > 200) {
-			if (Role == ROLE_Authority) {
+			// A chunk of our own slug (only the slug's spread at random) on our
+			// own disc: damage only, the slug's push stands.
+			if (Role == ROLE_Authority && (RandomSpread == false || ST_TranslocatorTarget(Other) == None
+				|| ST_TranslocatorTarget(Other).IGPlus_ChunkDamageOnly(CalcDamage(), instigator, HitLocation, MyDamageType) == false)) {
 				Other.TakeDamage(
 					CalcDamage(),
 					instigator,
@@ -213,9 +268,44 @@ function ProcessTouch (Actor Other, vector HitLocation)
 			}
 			if (FRand() < 0.5)
 				PlaySound(Sound 'ChunkHit',, 4.0,,200);
+			// Hit while other players still draw it behind (IGPlus_Glide): they
+			// get the hit spot (IGPlus_WeaponImplementationBase.IGPlus_SendSkippedPath).
+			if (Role == ROLE_Authority && IGPlus_SkipUntil > 0.0 && Level.TimeSeconds <= IGPlus_SkipUntil
+				&& IGPlus_WeaponImplementationBase(WImp) != None) {
+				IGPlus_SkipUntil = 0.0;
+				IGPlus_WeaponImplementationBase(WImp).IGPlus_SendSkippedPath(self, Class, Instigator,
+					IGPlus_SkipStart, Location, IGPlus_SkipSpeed, true, IGPlus_SkipCatchUp);
+			}
 		}
 		bHidden = true;
 	}
+}
+
+simulated function ZoneChange(ZoneInfo NewZone)
+{
+	if (bClientVisualOnly && NewZone.bWaterZone)
+	{
+		bHidden = true;
+		if (Trail != None)
+		{
+			Trail.Destroy();
+			Trail = None;
+		}
+		SetTimer(0.0, false);
+		Destroy();
+		return;
+	}
+	if (NewZone.bWaterZone)
+		ExtrapolationDelta *= 0.65;
+
+	Super.ZoneChange(NewZone);
+}
+
+simulated function Landed(vector HitNormal)
+{
+	if (IGPlus_Lift != None && IGPlus_Lift.PassLanded(HitNormal))
+		return;
+	Super.Landed(HitNormal);
 }
 
 simulated function HitWall( vector HitNormal, actor Wall )
@@ -223,31 +313,25 @@ simulated function HitWall( vector HitNormal, actor Wall )
 		local float Rand;
 		local SmallSpark s;
 
+		if (IGPlus_Lift != None && IGPlus_Lift.PassHitWall(Wall))
+			return;
+
 		if (bClientVisualOnly)
 		{
-			bHidden = true;
-
-			if (Trail != None)
-			{
-				Trail.Destroy();
-				Trail = None;
-			}
-			SetTimer(0.0, false);
-			Destroy();
-			return;
+			// Do not destroy, allow bounce
 		}
-
-		if ( (Mover(Wall) != None) && Mover(Wall).bDamageTriggered )
+		else if ( (Mover(Wall) != None) && Mover(Wall).bDamageTriggered )
 		{
 			if ( Level.NetMode != NM_Client )
 				Wall.TakeDamage( Damage, instigator, Location, MomentumTransfer * Normal(Velocity), MyDamageType);
 			Destroy();
 			return;
 		}
+
 		if ( Physics != PHYS_Falling ) 
 		{
 			SetPhysics(PHYS_Falling);
-			if ( !Level.bDropDetail && (Level.Netmode != NM_DedicatedServer) && !Region.Zone.bWaterZone ) 
+			if ( !bClientVisualOnly && !Level.bDropDetail && (Level.Netmode != NM_DedicatedServer) && !Region.Zone.bWaterZone ) 
 			{
 				if ( FRand() < 0.5 )
 				{
@@ -258,10 +342,10 @@ simulated function HitWall( vector HitNormal, actor Wall )
 					Spawn(class'WallCrack',,,Location, rotator(HitNormal));
 			}
 		}
-		Velocity = 0.8*(( Velocity dot HitNormal ) * HitNormal * (-1.8 + FRand()*0.8) + Velocity);   // Reflect off Wall w/damping
+		Velocity = 0.8*(( Velocity dot HitNormal ) * HitNormal * (-1.8 + RBounce*0.8) + Velocity);   // Reflect off Wall w/damping
 		SetRotation(rotator(Velocity));
 		speed = VSize(Velocity);
-		if ( speed > 100 ) 
+		if ( !bClientVisualOnly && speed > 100 ) 
 		{
 			MakeNoise(0.3);
 			Rand = FRand();

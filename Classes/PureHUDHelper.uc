@@ -6,6 +6,65 @@ var int EndOfGameTime;
 var bool bPaused;
 var float GRISecondCountOffset;
 
+// Dead: the server keeps our weapons and inventory for the trade window
+// (2 x MaxTradeTimeMargin, bbPlayer state Dying) and they keep reaching us
+// until it discards them. Stock discards them in Died. So for one HUD draw,
+// the dead pawn the HUD is about to show (ChallengeHUD.HUDSetup's PawnOwner)
+// goes without them: no ammo count, weapon bar or its pending switch, armor
+// or boots once the health reads 0. Someone else's armor and boots come from
+// their PRI (spectators, demos), which updates once a second, so those go
+// too. RestoreDead puts it all back after the draw (traded shots still need
+// the weapons). Returns None for the living and for spectators.
+static function Pawn HideDead(HUD H, out Weapon W, out Weapon Pending, out Inventory Inv, out int Armor, out int Boots) {
+	local PlayerPawn PP;
+	local Pawn P;
+	local bbPlayerReplicationInfo PRI;
+
+	PP = PlayerPawn(H.Owner);
+	if (PP == none)
+		return none;
+	P = PP;
+	if (PP.ViewTarget != none && PP.ViewTarget.bIsPawn)
+		P = Pawn(PP.ViewTarget);
+	if (P.Health > 0 || P.PlayerReplicationInfo == none || P.PlayerReplicationInfo.bIsSpectator)
+		return none;
+
+	W = P.Weapon;
+	Pending = P.PendingWeapon;
+	Inv = P.Inventory;
+	P.Weapon = none;
+	P.PendingWeapon = none;
+	P.Inventory = none;
+	PRI = bbPlayerReplicationInfo(P.PlayerReplicationInfo);
+	if (PRI != none) {
+		Armor = PRI.Armor;
+		Boots = PRI.Boots;
+		PRI.Armor = 0;
+		PRI.Boots = 0;
+	}
+	return P;
+}
+
+static function RestoreDead(Pawn P, Weapon W, Weapon Pending, Inventory Inv, int Armor, int Boots) {
+	local bbPlayerReplicationInfo PRI;
+
+	if (P == none)
+		return;
+	if (P.Weapon == none)
+		P.Weapon = W;
+	if (P.PendingWeapon == none)
+		P.PendingWeapon = Pending;
+	if (P.Inventory == none)
+		P.Inventory = Inv;
+	PRI = bbPlayerReplicationInfo(P.PlayerReplicationInfo);
+	if (PRI != none) {
+		if (PRI.Armor == 0)
+			PRI.Armor = Armor;
+		if (PRI.Boots == 0)
+			PRI.Boots = Boots;
+	}
+}
+
 static function int GetClockTime(HUD H) {
 	local int Rem;
 	local TournamentGameReplicationInfo TGRI;
@@ -57,8 +116,8 @@ static function DrawTime(ChallengeHUD H, Canvas C) {
 
 	CharX = 25.0;
 	CharY = 64.0;
-	CharXScaled = CharX * H.Scale;
-	CharYScaled = CharY * H.Scale;
+	CharXScaled = CharX * H.Scale * 1.03;
+	CharYScaled = CharY * H.Scale * 1.03;
 
 	C.DrawColor = H.HUDColor;
 
@@ -78,16 +137,16 @@ static function DrawTime(ChallengeHUD H, Canvas C) {
 			X = 0.5*C.ClipX - 384*H.Scale - XL*H.Scale;
 			Y = C.ClipY - 64*H.Scale;
 		} else {
-			X = C.ClipX - 140*H.Scale - XL*H.Scale;
+			X = C.ClipX - 160*H.Scale - XL*H.Scale;
 			Y = 128*H.Scale;
 		}
 	} else {
-		X = C.ClipX - 128*H.StatusScale*H.Scale - 140*H.Scale - XL*H.Scale;
+		X = C.ClipX - 128*H.StatusScale*H.Scale - 160*H.Scale - XL*H.Scale;
 		Y = 128*H.Scale;
 	}
 
 	C.SetPos(X,Y);
-	C.DrawTile(Texture'PureTimeBG', 128*H.Scale + XL * H.Scale, 64*H.Scale, 0, 0, 128.0, 64.0);
+	C.DrawTile(class'IGPlus_Assets'.static.Tex(Texture'PureTimeBG', "PureTimeBG"), 148*H.Scale + XL * H.Scale, 64*H.Scale, 0, 0, 128.0, 64.0);
 	C.Style = H.Style;
 	C.DrawColor = H.WhiteColor;
 
@@ -98,7 +157,7 @@ static function DrawTime(ChallengeHUD H, Canvas C) {
 
 	FullSize = CharXScaled * 4 + 12 * H.Scale; //At least 4 digits and : (extra size not counted)
 
-	C.SetPos( X + 64 * H.Scale, Y + 12 * H.Scale);
+	C.SetPos( X + 70 * H.Scale, Y + 14 * H.Scale);
 	C.CurX -= (FullSize / 2);
 	if (Min >= 100) {
 		C.CurX -= XL * H.Scale;

@@ -1,10 +1,39 @@
 class PureDMHUD extends ChallengeHUD;
 
+// Server demo playback while following a player: no "Live Feed from <name>"
+// line. ChallengeHUD.PostRender draws it when the viewed pawn bIsPlayer, and
+// reads bIsPlayer nowhere else for the viewed pawn. A client demo of that
+// player shows no such line either. Live spectators keep it.
+simulated function PostRender(canvas Canvas)
+{
+	local bbPlayer Followed;
+	local Pawn Dead;
+	local Weapon DeadWeapon, DeadPending;
+	local Inventory DeadInventory;
+	local int DeadArmor, DeadBoots;
+
+	// Dead: draw as stock does once the inventory is gone (see HideDead).
+	Dead = class'PureHUDHelper'.static.HideDead(self, DeadWeapon, DeadPending, DeadInventory, DeadArmor, DeadBoots);
+
+	if (PlayerPawn(Owner) != none)
+		Followed = bbPlayer(PlayerPawn(Owner).ViewTarget);
+	if (Followed != none && Followed.IGPlus_SDIsServerDemoProxy() && Followed.bIsPlayer) {
+		Followed.bIsPlayer = false;
+		Super.PostRender(Canvas);
+		Followed.bIsPlayer = true;
+	} else {
+		Super.PostRender(Canvas);
+	}
+
+	class'PureHUDHelper'.static.RestoreDead(Dead, DeadWeapon, DeadPending, DeadInventory, DeadArmor, DeadBoots);
+}
+
+
 simulated function DrawStatus(Canvas Canvas)
 {
 	local float StatScale, ChestAmount, ThighAmount, H1, H2, X, Y, DamageTime;
-	Local int ArmorAmount,CurAbs,i;
-	Local inventory Inv,BestArmor;
+	Local int ArmorAmount,i;
+	Local inventory Inv;
 	local bool bChestArmor, bShieldbelt, bThighArmor, bJumpBoots, bHasDoll;
 	local Bot BotOwner;
 	local TournamentPlayer TPOwner;
@@ -12,9 +41,7 @@ simulated function DrawStatus(Canvas Canvas)
 	local int BootCharges;
 
 	ArmorAmount = 0;
-	CurAbs = 0;
 	i = 0;
-	BestArmor=None;
 	for( Inv=PawnOwner.Inventory; Inv!=None; Inv=Inv.Inventory )
 	{
 		if (Inv.bIsAnArmor)
@@ -44,6 +71,16 @@ simulated function DrawStatus(Canvas Canvas)
 			if ( i > 100 )
 				break; // can occasionally get temporary loops in netplay
 		}
+	}
+
+	// Someone else's pawn (spectating, demos): their inventory never reaches
+	// us, the boots come with their PlayerReplicationInfo (like the armor).
+	if (bJumpBoots == false
+		&& (PawnOwner.IsA('PlayerPawn') == false || PlayerPawn(PawnOwner).Player == none || PlayerPawn(PawnOwner).Player.IsA('ViewPort') == false)
+		&& bbPlayerReplicationInfo(PawnOwner.PlayerReplicationInfo) != none
+		&& bbPlayerReplicationInfo(PawnOwner.PlayerReplicationInfo).Boots > 0) {
+		bJumpBoots = true;
+		BootCharges = bbPlayerReplicationInfo(PawnOwner.PlayerReplicationInfo).Boots;
 	}
 
 	if ( !bHideStatus )
@@ -134,7 +171,7 @@ simulated function DrawStatus(Canvas Canvas)
 	}
 	else
 	{
-		X = Canvas.ClipX - 128 * StatScale - 140 * Scale;
+		X = Canvas.ClipX - 128 * StatScale - 160 * Scale;
 		Y = 64 * Scale;
 	}
 	Canvas.SetPos(X,Y);
@@ -146,7 +183,7 @@ simulated function DrawStatus(Canvas Canvas)
 	}
 	else
 		Canvas.DrawColor = HUDColor;
-	Canvas.DrawTile(Texture'BotPack.HudElements1', 128*Scale, 64*Scale, 128, 128, 128.0, 64.0);
+	Canvas.DrawTile(Texture'BotPack.HudElements1', 148*Scale, 64*Scale, 128, 128, 128.0, 64.0);
 
 	if ( PawnOwner.Health < 50 )
 	{
@@ -157,7 +194,7 @@ simulated function DrawStatus(Canvas Canvas)
 	else
 		Canvas.DrawColor = WhiteColor;
 
-	DrawBigNum(Canvas, Max(0, PawnOwner.Health), X + 4 * Scale, Y + 16 * Scale, 1);
+	DrawBigNum(Canvas, Max(0, PawnOwner.Health), X + 14 * Scale, Y + 16 * Scale, 1);
 
 	Canvas.DrawColor = HUDColor;
 
@@ -168,11 +205,11 @@ simulated function DrawStatus(Canvas Canvas)
 	}
 	else
 	{
-		X = Canvas.ClipX - 128 * StatScale - 140 * Scale;
+		X = Canvas.ClipX - 128 * StatScale - 160 * Scale;
 		Y = 0;
 	}
 	Canvas.SetPos(X, Y);
-	Canvas.DrawTile(Texture'BotPack.HudElements1', 128*Scale, 64*Scale, 0, 192, 128.0, 64.0);
+	Canvas.DrawTile(Texture'BotPack.HudElements1', 148*Scale, 64*Scale, 0, 192, 128.0, 64.0);
 	if ( bHideStatus && bShieldBelt )
 		Canvas.DrawColor = GoldColor;
 	else
@@ -181,9 +218,11 @@ simulated function DrawStatus(Canvas Canvas)
 		if (PawnOwner.PlayerReplicationInfo.IsA('bbPlayerReplicationInfo'))
 			ArmorAmount = bbPlayerReplicationInfo(PawnOwner.PlayerReplicationInfo).Armor;
 	}
-	DrawBigNum(Canvas, ArmorAmount, X + 4 * Scale, Y + 16 * Scale, 1);
+	DrawBigNum(Canvas, ArmorAmount, X + 14 * Scale, Y + 16 * Scale, 1);
 
-	if ((bbPlayer(PlayerOwner) != None && bbPlayer(PlayerOwner).HUDInfo > 0) || bbCHSpectator(PlayerOwner) != None)
+	// Spectators, and demo playback viewers (udemo's DemoPlaybackSpec, the
+	// stock CHSpectator of console demoplay).
+	if ((bbPlayer(PlayerOwner) != None && bbPlayer(PlayerOwner).HUDInfo > 0) || CHSpectator(PlayerOwner) != None)
 	{
 		class'PureHUDHelper'.static.DrawTime(self, Canvas);
 
@@ -197,13 +236,22 @@ simulated function DrawStatus(Canvas Canvas)
 			}
 			else
 			{
-				X = Canvas.ClipX - 128 * StatScale - 140 * Scale;
-				Y = 192 * Scale;
-			}
-			Canvas.SetPos(X,Y);
-			Canvas.DrawTile(Texture'PureBoots', 128*Scale, 64*Scale, 0, 0, 128.0, 64.0);
-			Canvas.DrawColor = WhiteColor;
-			DrawBigNum(Canvas, BootCharges, X + 4 * Scale, Y + 16 * Scale, 1);
+			X = Canvas.ClipX - 128 * StatScale - 160 * Scale;
+			Y = 192 * Scale;
+		}
+		Canvas.SetPos(X,Y);
+		Canvas.DrawTile(class'IGPlus_Assets'.static.Tex(Texture'PureBoots', "PureBoots"), 148*Scale, 64*Scale, 0, 0, 128.0, 64.0);
+		Canvas.DrawColor = WhiteColor;
+		DrawBigNum(Canvas, BootCharges, X + 14 * Scale, Y + 16 * Scale, 1);
 		}
 	}
 }
+
+// Predicted switching: on the client, UPlayer::Exec offers a bound command to
+// myHUD before the PlayerPawn, so IG+ sees the switch binds here first.
+// See bbPlayer.IGPlus_ClientWeaponCommand.
+exec function SwitchWeapon(byte F) { class'bbPlayer'.static.IGPlus_HUDWeaponCommand(Owner, 1, F, none); }
+exec function GetWeapon(class<Weapon> NewWeaponClass) { class'bbPlayer'.static.IGPlus_HUDWeaponCommand(Owner, 2, 0, NewWeaponClass); }
+exec function NextWeapon() { class'bbPlayer'.static.IGPlus_HUDWeaponCommand(Owner, 3, 0, none); }
+exec function PrevWeapon() { class'bbPlayer'.static.IGPlus_HUDWeaponCommand(Owner, 4, 0, none); }
+exec function SwitchToBestWeapon() { class'bbPlayer'.static.IGPlus_HUDWeaponCommand(Owner, 5, 0, none); }
